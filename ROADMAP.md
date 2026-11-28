@@ -49,7 +49,8 @@ Priorities are provisional and may be reshuffled after validating libraries and 
 - [x] Add HTTP/HTTPS and internal-page links with placement controls, undo and export
 - [x] Add Unicode sticky-note comments with optional author, positioning, removal and undo
 - [x] Edit/remove existing HTTP/HTTPS and explicit internal-page link destinations with undo
-- [ ] Import/edit existing PDF comments; named/other link actions remain unsupported
+- [x] Import/edit/remove standalone sticky-note comments with Unicode, author controls and undo
+- [ ] Reply/popup/rich-text comment editing and named/other link actions
 - [ ] Flatten forms/annotations; remove annotations
 - [ ] Alternate/mix and split-by-bookmarks
 - [ ] OCR and deskew with language-pack strategy
