@@ -1,3 +1,4 @@
+import { mixPdfs } from './utils/mixPdf';
 import PdfComments from './components/PdfComments';
 import PdfLinks from './components/PdfLinks';
 import PdfEditor from './components/PdfEditor';
@@ -24,8 +25,9 @@ import { mergeFilesInOrder } from './utils/mergePdfFiles';
 import { revokeObjectUrls } from './utils/objectUrl';
 import { assertProcessingActive, createProcessingDeadline, RESOURCE_LIMITS, validateIncomingFiles, validateOutputSize, validatePageCount } from './utils/resourceLimits';
 
-type ToolKey = 'merge' | 'rotate' | 'extract' | 'split' | 'delete' | 'reorder' | 'images' | 'pdf-images' | 'compress' | 'pdf-text' | 'crop' | 'resize' | 'forms' | 'sign' | 'overlay' | 'metadata' | 'bookmarks' | 'protect' | 'unlock' | 'editor' | 'links' | 'comments';
+type ToolKey = 'merge' | 'rotate' | 'extract' | 'split' | 'delete' | 'reorder' | 'images' | 'pdf-images' | 'compress' | 'pdf-text' | 'crop' | 'resize' | 'forms' | 'sign' | 'overlay' | 'metadata' | 'bookmarks' | 'protect' | 'unlock' | 'editor' | 'links' | 'comments' | 'mix';
 const tools = [
+ {key:'mix' as const,label:'Alternate & mix PDFs',description:'Interleave two PDFs, including front and back scans.',icon:Files},
  {key:'comments' as const,label:'Edit PDF comments',description:'Edit or remove existing standalone sticky notes.',icon:FileText},
  {key:'links' as const,label:'Edit PDF links',description:'Change or remove existing web and page links.',icon:FileText},
  {key:'editor' as const,label:'Add text & images',description:'Place text, images, markup, links and comments on PDF pages.',icon:FileText},
@@ -77,6 +79,7 @@ export default function App() {
  const [compressionPreset,setCompressionPreset]=useState<CompressionPreset>('lossless');
  const [compressionSummary,setCompressionSummary]=useState<Omit<CompressionOutcome,'bytes'>|null>(null);
  const [pageOrder,setPageOrder]=useState<number[]>([]);
+ const [reverseSecond,setReverseSecond]=useState(false);
  const [rotation,setRotation]=useState('90');
  const [rotationRange,setRotationRange]=useState('');
  const [rotationScope,setRotationScope]=useState<'all'|'selected'>('all');
@@ -272,6 +275,8 @@ export default function App() {
     if(activeTool==='merge'){
      outputBytes=await mergeFilesInOrder(files,PDFDocument,checkActive);
      name='paperkit-merged.pdf';
+    }else if(activeTool==='mix'){
+     outputBytes=await mixPdfs(files,reverseSecond,checkActive);name='paperkit-mixed.pdf';
     }else if(activeTool==='rotate'){
      if(pdfFiles.length!==1)throw new Error('Rotate one PDF at a time for now.');
      const pdf=await PDFDocument.load(await pdfFiles[0].arrayBuffer());checkActive();const pageLimitError=validatePageCount(pdf.getPageCount());if(pageLimitError)throw new Error(pageLimitError);const turn=Number(rotation);
@@ -308,7 +313,7 @@ export default function App() {
   }finally{if(processingControllerRef.current===controller)processingControllerRef.current=null;}
  };
  const cancelProcessing=()=>{processingControllerRef.current?.abort();};
- const clearSession=()=>{processingControllerRef.current?.abort();processingControllerRef.current=null;setFiles([]);setOutputUrl('');setZipUrl('');setSplitOutputs([]);setCompressionSummary(null);setOutputName('paperkit-output.pdf');setError('');setStatus('idle');setPageRange('1');setTextRange('');setOverlay({kind:'watermark',text:'DRAFT',range:'',size:36,opacity:0.25,angle:0,start:1,x:50,y:50});setCropRange('');setResizeRange('');setSize('A4');setCustomWidth('210');setCustomHeight('297');setMargins(initialMargins);if(inputRef.current)inputRef.current.value='';};
+ const clearSession=()=>{processingControllerRef.current?.abort();processingControllerRef.current=null;setFiles([]);setReverseSecond(false);setOutputUrl('');setZipUrl('');setSplitOutputs([]);setCompressionSummary(null);setOutputName('paperkit-output.pdf');setError('');setStatus('idle');setPageRange('1');setTextRange('');setOverlay({kind:'watermark',text:'DRAFT',range:'',size:36,opacity:0.25,angle:0,start:1,x:50,y:50});setCropRange('');setResizeRange('');setSize('A4');setCustomWidth('210');setCustomHeight('297');setMargins(initialMargins);if(inputRef.current)inputRef.current.value='';};
  const activeToolInfo=tools.find(tool=>tool.key===activeTool)!;const ActiveIcon=activeToolInfo.icon;
  return <div className="app-shell">
   <header className="topbar">
@@ -334,15 +339,16 @@ export default function App() {
         <div className="file-row" key={file.name + file.size + index}>
          <div className="file-type-icon">{/\.(png|jpe?g)$/i.test(file.name)?<FileImage size={18}/>:<FileText size={18}/>}</div>
          <div className="file-meta"><strong>{file.name}</strong><span>{formatBytes(file.size)}</span></div>
-         {activeTool==='merge'&&<><button className="icon-button" aria-label={'Move file '+(index+1)+' up: '+file.name} disabled={index===0} onClick={()=>moveFile(index,-1)}><ArrowUp size={17}/></button><button className="icon-button" aria-label={'Move file '+(index+1)+' down: '+file.name} disabled={index===files.length-1} onClick={()=>moveFile(index,1)}><ArrowDown size={17}/></button></>}
+         {(activeTool==='merge'||activeTool==='mix')&&<><button className="icon-button" aria-label={'Move file '+(index+1)+' up: '+file.name} disabled={index===0} onClick={()=>moveFile(index,-1)}><ArrowUp size={17}/></button><button className="icon-button" aria-label={'Move file '+(index+1)+' down: '+file.name} disabled={index===files.length-1} onClick={()=>moveFile(index,1)}><ArrowDown size={17}/></button></>}
          <button className="icon-button remove-file" aria-label={'Remove ' + file.name} onClick={() => removeFile(index)}><X size={17}/></button>
         </div>
        ))}
       </div>
      )}
-     {activeTool !== 'comments' && activeTool !== 'links' && activeTool !== 'editor' && activeTool !== 'protect' && activeTool !== 'unlock' && activeTool !== 'resize' && activeTool !== 'crop' && activeTool !== 'images' && files.some(file => file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) && (
+     {activeTool !== 'mix' && activeTool !== 'comments' && activeTool !== 'links' && activeTool !== 'editor' && activeTool !== 'protect' && activeTool !== 'unlock' && activeTool !== 'resize' && activeTool !== 'crop' && activeTool !== 'images' && files.some(file => file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) && (
       activeTool==='reorder' ? <PageReorder file={files.find(file => file.type === 'application/pdf' || /\.pdf$/i.test(file.name))!} order={pageOrder} onOrderChange={onPageOrderChange}/> : <PdfPreview file={files.find(file => file.type === 'application/pdf' || /\.pdf$/i.test(file.name))!} range={activeTool==='rotate'?rotationRange:pageRange} onSelectionChange={['rotate','delete','extract'].includes(activeTool)?(range)=>{resetOutput();if(activeTool==='rotate'){setRotationScope('selected');setRotationRange(range);}else setPageRange(range);}:undefined} />
      )}
+     {activeTool==='mix'&&<section aria-label="Alternate PDF settings"><p>Choose exactly two PDFs. Pages alternate in file order: A1, B1, A2, B2. Remaining pages from the longer PDF are appended. Use the file arrows to choose which PDF comes first.</p><label><input type="checkbox" checked={reverseSecond} onChange={e=>{resetOutput();setReverseSecond(e.target.checked);}}/> Reverse second PDF</label><p className="inline-help">For back pages scanned in reverse order, this uses A1, B-last, A2, B-last-minus-1. Up to 500 combined pages, 50 MB per file. Page sizes, crops, rotations and selectable text are preserved. PDFs with annotations, links or form fields are unsupported. Document bookmarks, metadata, accessibility tags and digital signatures are not retained. Processing stays on this device.</p>{outputUrl&&<><p>First page of the mixed result:</p><CropPreview file={outputUrl} range=""/></>}</section>}
      {activeTool==='split'&&<div className="option-row"><label htmlFor="split-mode">Split mode</label><select id="split-mode" value={splitMode} onChange={event=>{setSplitMode(event.target.value as 'every'|'ranges');resetOutput();}}><option value="every">Every page into its own PDF</option><option value="ranges">Custom page ranges</option></select><span className="field-help">Up to {MAX_SPLIT_OUTPUTS} output PDFs per operation.</span></div>}
      {activeTool==='split'&&splitMode==='ranges'&&<div className="option-row"><label htmlFor="split-ranges">Page ranges</label><input id="split-ranges" value={splitRangeInput} onChange={event=>{setSplitRangeInput(event.target.value);resetOutput();}} placeholder="e.g. 1-3, 5, 8-10"/><span className="field-help">Each comma-separated range creates its own PDF. Ranges must not overlap.</span></div>}
      {activeTool==='compress'&&<div className="option-row"><label htmlFor="compression-preset">Compression preset</label><select id="compression-preset" value={compressionPreset} onChange={event=>{resetOutput();setCompressionPreset(event.target.value as CompressionPreset);}}><option value="lossless">Preserve quality — structural rewrite</option><option value="balanced">Balanced — 144 DPI, JPEG 76%</option><option value="small">Small file — 96 DPI, JPEG 55%</option></select><span className="field-help">{COMPRESSION_PRESETS[compressionPreset].explanation}</span></div>}
