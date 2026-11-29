@@ -23,7 +23,7 @@ This inventory distinguishes capabilities currently implemented on `main` from p
 - [x] Merge PDFs and images together in one operation (up to 500 total pages)
 - [x] Reorder pages in a PDF
 - [ ] Visual combine/reorder across multiple PDFs in a single page organizer
-- [ ] Alternate & mix pages from multiple PDFs
+- [x] Alternate & mix two PDFs, reverse the second input, append unmatched pages
 - [x] Rotate all pages in a PDF
 - [x] Rotate selected pages only
 - [x] Delete selected page ranges
