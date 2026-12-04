@@ -6,6 +6,7 @@ Priorities are provisional and may be reshuffled after validating libraries and 
 - [x] Lock product requirements: no login, no persistent file storage, upload/process/download
 - [x] Decide processing model for the current tools: local browser processing
 - [x] Create React/TypeScript app shell and minimalist blue/white design system
+- [x] Searchable tool catalogue with categories, grouped cards and accessible filter controls
 - [x] Establish unit tests, CI and dependency security audit
 - [ ] Add linting, formatting and explicit dependency-license checks
 - [x] Define client-side file-count, per-file/aggregate size, page-count, output-size and processing-time limits

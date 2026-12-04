@@ -51,12 +51,21 @@ const tools = [
  {key:'pdf-text' as const,label:'PDF to Text',description:'Download selectable PDF text as a UTF-8 text file.',icon:FileText},
  {key:'compress' as const,label:'Compress PDF',description:'Reduce PDF size with clear quality trade-offs.',icon:Files}
 ];
+const toolGroups: { label: string; keys: ToolKey[] }[] = [
+ { label: 'Organize pages', keys: ['merge','mix','split','extract','delete','reorder','rotate'] },
+ { label: 'Edit & annotate', keys: ['editor','comments','links','bookmarks','metadata','overlay','crop','resize'] },
+ { label: 'Convert & compress', keys: ['images','pdf-images','pdf-text','compress'] },
+ { label: 'Sign & secure', keys: ['sign','forms','protect','unlock'] },
+];
 type Status = 'idle'|'processing'|'done'|'error';
 
 export default function App() {
  const inputRef=useRef<HTMLInputElement>(null);
  const processingControllerRef=useRef<AbortController|null>(null);
  const [files,setFiles]=useState<File[]>([]);
+ const [toolQuery,setToolQuery]=useState('');
+ const [toolCategory,setToolCategory]=useState('All categories');
+ const searchRef=useRef<HTMLInputElement>(null);
  const [activeTool,setActiveTool]=useState<ToolKey>('merge');
  const [status,setStatus]=useState<Status>('idle');
  const [error,setError]=useState('');
@@ -314,6 +323,8 @@ export default function App() {
  };
  const cancelProcessing=()=>{processingControllerRef.current?.abort();};
  const clearSession=()=>{processingControllerRef.current?.abort();processingControllerRef.current=null;setFiles([]);setReverseSecond(false);setOutputUrl('');setZipUrl('');setSplitOutputs([]);setCompressionSummary(null);setOutputName('paperkit-output.pdf');setError('');setStatus('idle');setPageRange('1');setTextRange('');setOverlay({kind:'watermark',text:'DRAFT',range:'',size:36,opacity:0.25,angle:0,start:1,x:50,y:50});setCropRange('');setResizeRange('');setSize('A4');setCustomWidth('210');setCustomHeight('297');setMargins(initialMargins);if(inputRef.current)inputRef.current.value='';};
+ const terms=toolQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+ const visibleTools=tools.filter(tool=>(toolCategory==='All categories'||toolGroups.find(group=>group.label===toolCategory)?.keys.includes(tool.key))&&terms.every(term=>(tool.label+' '+tool.description).toLowerCase().includes(term)));
  const activeToolInfo=tools.find(tool=>tool.key===activeTool)!;const ActiveIcon=activeToolInfo.icon;
  return <div className="app-shell">
   <header className="topbar">
@@ -325,7 +336,16 @@ export default function App() {
    <section className="hero"><div className="hero-eyebrow"><span className="eyebrow-dot"/> A simpler way to work with PDFs</div><h1>Your PDF tasks,<br/><span>without the clutter.</span></h1><p>Useful tools for your documents. No account, no file library.<br className="desktop-break"/> Just upload, get it done, and download.</p><button className="primary-button hero-cta" onClick={()=>inputRef.current?.click()}><UploadCloud size={18}/> Choose a PDF <ArrowRight size={16}/></button><div className="hero-note"><ShieldCheck size={15}/> The starter tools run locally in your browser. Files aren't uploaded to a PaperKit server.</div></section>
    <section className="workspace" aria-label="PDF workspace">
     <div className="workspace-header"><div><p className="section-kicker">YOUR WORKSPACE</p><h2>What would you like to do?</h2><p className="workspace-subtitle">Choose a tool, add your files, and download the result.</p></div><div className="privacy-note"><LockKeyhole size={16}/><span>Private by default</span></div></div>
-    <div className="tool-grid" id="tools">{tools.map(tool=>{const Icon=tool.icon;return <button key={tool.key} className={activeTool===tool.key?'tool-card selected':'tool-card'} onClick={()=>{setActiveTool(tool.key);resetOutput();setError('');}}><span className="tool-icon"><Icon size={18}/></span><span className="tool-copy"><span className="tool-title">{tool.label}{tool.tag&&<span className="tool-tag">{tool.tag}</span>}</span><span className="tool-description">{tool.description}</span></span><ArrowRight className="tool-arrow" size={16}/></button>;})}</div>
+    <section id="tools" aria-label="Tool catalogue" className="tool-catalogue">
+     <div className="catalogue-filters">
+      <label htmlFor="tool-search">Search tools<input ref={searchRef} id="tool-search" type="search" value={toolQuery} placeholder="Try watermark, password or images" onChange={e=>setToolQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Escape')setToolQuery('');}}/></label>
+      <label htmlFor="tool-category">Category<select id="tool-category" value={toolCategory} onChange={e=>setToolCategory(e.target.value)}><option>All categories</option>{toolGroups.map(group=><option key={group.label}>{group.label}</option>)}</select></label>
+      {(toolQuery||toolCategory!=='All categories')&&<button className="text-button" onClick={()=>{setToolQuery('');setToolCategory('All categories');searchRef.current?.focus();}}>Reset filters</button>}
+     </div>
+     <p className="catalogue-summary" aria-live="polite" aria-atomic="true">{visibleTools.length} of {tools.length} tools shown</p>
+     {visibleTools.length===0&&<p>No tools match your search. Try a different term or reset filters.</p>}
+     {toolGroups.map(group=>{const groupTools=visibleTools.filter(tool=>group.keys.includes(tool.key));return groupTools.length>0&&<section key={group.label} aria-label={group.label}><h3 className="catalogue-heading">{group.label}</h3><div className="tool-grid">{groupTools.map(tool=>{const Icon=tool.icon;return <button aria-pressed={activeTool===tool.key} key={tool.key} className={activeTool===tool.key?'tool-card selected':'tool-card'} onClick={()=>{setActiveTool(tool.key);resetOutput();setError('');}}><span className="tool-icon"><Icon size={18}/></span><span className="tool-copy"><span className="tool-title">{tool.label}{tool.tag&&<span className="tool-tag">{tool.tag}</span>}</span><span className="tool-description">{tool.description}</span></span><ArrowRight className="tool-arrow" size={16}/></button>;})}</div></section>;})}
+    </section>
     <div className="work-panel" id="upload-panel">
      <div className="work-panel-heading"><div className="active-tool-icon"><ActiveIcon size={19}/></div><div><h3>{activeToolInfo.label}</h3><p>{activeToolInfo.description}</p></div></div>
      <div className={dragging?'dropzone is-dragging':'dropzone'} role="button" tabIndex={0} onClick={()=>inputRef.current?.click()} onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();inputRef.current?.click();}}} onDragOver={event=>{event.preventDefault();setDragging(true);}} onDragLeave={()=>setDragging(false)} onDrop={event=>{event.preventDefault();setDragging(false);addFiles(event.dataTransfer.files);}}>
