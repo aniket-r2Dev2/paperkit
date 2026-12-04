@@ -328,7 +328,7 @@ export default function App() {
  const activeToolInfo=tools.find(tool=>tool.key===activeTool)!;const ActiveIcon=activeToolInfo.icon;
  return <div className="app-shell">
   <header className="topbar">
-   <a className="brand" href="#" aria-label="PaperKit home" onClick={event=>{event.preventDefault();clearSession();}}><span className="brand-mark"><FileText size={20} strokeWidth={2.3}/></span><span>paperkit</span></a>
+   <a className="brand" href="#" aria-label="PaperKit home" onClick={event=>{event.preventDefault();clearSession();}}><img className="brand-logo" src={import.meta.env.BASE_URL+'paperkit-mark.svg'} width="36" height="36" alt=""/><span>paperkit</span></a>
    <nav className={mobileMenuOpen?'main-nav is-open':'main-nav'} aria-label="Main navigation"><a href="#tools" onClick={()=>setMobileMenuOpen(false)}>All tools <ChevronDown size={14}/></a><a href="#how-it-works" onClick={()=>setMobileMenuOpen(false)}>How it works</a><a href="https://github.com/aniket-r2Dev2/paperkit" target="_blank" rel="noreferrer">Open source <ArrowRight size={14}/></a></nav>
    <div className="topbar-right"><span className="privacy-chip"><LockKeyhole size={13}/> No account needed</span><button className="icon-button menu-toggle" aria-label="Toggle navigation" onClick={()=>setMobileMenuOpen(open=>!open)}><Menu size={19}/></button></div>
   </header>
@@ -339,7 +339,7 @@ export default function App() {
     <section id="tools" aria-label="Tool catalogue" className="tool-catalogue">
      <div className="catalogue-filters">
       <label htmlFor="tool-search">Search tools<input ref={searchRef} id="tool-search" type="search" value={toolQuery} placeholder="Try watermark, password or images" onChange={e=>setToolQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Escape')setToolQuery('');}}/></label>
-      <label htmlFor="tool-category"><span id="tool-category-label">Category</span><select aria-labelledby="tool-category-label" id="tool-category" value={toolCategory} onChange={e=>setToolCategory(e.target.value)}><option>All categories</option>{toolGroups.map(group=><option key={group.label}>{group.label}</option>)}</select></label>
+      <label htmlFor="tool-category"><span id="tool-category-label">Category</span><span className="category-select"><select aria-labelledby="tool-category-label" id="tool-category" value={toolCategory} onChange={e=>setToolCategory(e.target.value)}><option>All categories</option>{toolGroups.map(group=><option key={group.label}>{group.label}</option>)}</select><ChevronDown size={18} aria-hidden="true" focusable="false"/></span></label>
       {(toolQuery||toolCategory!=='All categories')&&<button className="text-button" onClick={()=>{setToolQuery('');setToolCategory('All categories');searchRef.current?.focus();}}>Reset filters</button>}
      </div>
      <p className="catalogue-summary" aria-live="polite" aria-atomic="true">{visibleTools.length} of {tools.length} tools shown</p>
@@ -429,7 +429,7 @@ export default function App() {
    <section className="how-section" id="how-it-works"><div className="how-heading"><p className="section-kicker">STRAIGHTFORWARD BY DESIGN</p><h2>Three steps. That’s it.</h2><p>No account, no saved files, no noise.</p></div><div className="steps-grid"><div className="step"><span className="step-number">01</span><div className="step-icon"><UploadCloud size={20}/></div><h3>Upload</h3><p>Choose a PDF or drop it into the workspace. Supported tools process files in this browser.</p></div><div className="step"><span className="step-number">02</span><div className="step-icon"><Sparkles size={20}/></div><h3>Get it done</h3><p>Pick a tool and set the options. We keep the workflow focused on the task.</p></div><div className="step"><span className="step-number">03</span><div className="step-icon"><ArrowDownToLine size={20}/></div><h3>Download</h3><p>Save your result, then clear the session. PaperKit has no document library.</p></div></div></section>
    <section className="promise-strip"><div className="promise-icon"><ShieldCheck size={21}/></div><div><h3>Your files are yours.</h3><p>This prototype processes files locally in your browser. It does not upload documents to a PaperKit server or save them to an account.</p></div><a href="https://github.com/aniket-r2Dev2/paperkit" target="_blank" rel="noreferrer">Review the code <ArrowRight size={15}/></a></section>
   </main>
-  <footer className="footer"><a className="brand footer-brand" href="#"><span className="brand-mark"><FileText size={17}/></span><span>paperkit</span></a><p>Made for simple, private PDF work.</p><div><a href="https://github.com/aniket-r2Dev2/paperkit" target="_blank" rel="noreferrer">GitHub</a><span className="footer-dot">·</span><span>Open source</span></div></footer>
+  <footer className="footer"><a className="brand footer-brand" href="#"><img className="brand-logo" src={import.meta.env.BASE_URL+'paperkit-mark.svg'} width="28" height="28" alt=""/><span>paperkit</span></a><p>Made for simple, private PDF work.</p><div><a href="https://github.com/aniket-r2Dev2/paperkit" target="_blank" rel="noreferrer">GitHub</a><span className="footer-dot">·</span><span>Open source</span></div></footer>
  </div>;
 }
 function formatBytes(bytes:number):string{return bytes<1024*1024?(bytes/1024).toFixed(0)+' KB':(bytes/(1024*1024)).toFixed(1)+' MB';}
