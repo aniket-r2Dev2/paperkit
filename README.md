@@ -167,3 +167,7 @@ Locked notes, reply threads (including their parent notes), popup relationships,
 Choose **Alternate & mix PDFs** and upload exactly two unencrypted PDFs. File arrows choose the starting document. Pages alternate A1, B1, A2, B2; any remaining pages from the longer document are appended. Select **Reverse second PDF** for back pages scanned in reverse order: A1, B-last, A2, B-last-minus-1. Download the mixed file after reviewing its first-page preview.
 
 Page dimensions, crops, rotations and selectable text are preserved. PDFs containing annotations, links or form fields are rejected because their relationships cannot safely be copied by this tool. Document-level bookmarks, metadata, accessibility tags and digital signatures are not retained. Limits: 50 MB per input, 500 combined pages, 250 MB output and the existing two-minute cooperative processing deadline. Processing stays local. Changing order/options revokes the old download; clearing the session releases outputs and resets the reverse option.
+
+### Find a tool
+
+Search tool names and descriptions, or filter by Organize pages, Edit & annotate, Convert & compress, and Sign & secure. Search ignores case and extra spaces; multiple words must all match. Escape clears the search and Reset filters restores every tool. Filtering does not change the active tool, uploaded files or existing download. Search stays in memory and is not sent to a server or stored.
