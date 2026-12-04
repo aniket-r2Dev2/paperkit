@@ -339,7 +339,7 @@ export default function App() {
     <section id="tools" aria-label="Tool catalogue" className="tool-catalogue">
      <div className="catalogue-filters">
       <label htmlFor="tool-search">Search tools<input ref={searchRef} id="tool-search" type="search" value={toolQuery} placeholder="Try watermark, password or images" onChange={e=>setToolQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Escape')setToolQuery('');}}/></label>
-      <label htmlFor="tool-category">Category<select id="tool-category" value={toolCategory} onChange={e=>setToolCategory(e.target.value)}><option>All categories</option>{toolGroups.map(group=><option key={group.label}>{group.label}</option>)}</select></label>
+      <label htmlFor="tool-category"><span id="tool-category-label">Category</span><select aria-labelledby="tool-category-label" id="tool-category" value={toolCategory} onChange={e=>setToolCategory(e.target.value)}><option>All categories</option>{toolGroups.map(group=><option key={group.label}>{group.label}</option>)}</select></label>
       {(toolQuery||toolCategory!=='All categories')&&<button className="text-button" onClick={()=>{setToolQuery('');setToolCategory('All categories');searchRef.current?.focus();}}>Reset filters</button>}
      </div>
      <p className="catalogue-summary" aria-live="polite" aria-atomic="true">{visibleTools.length} of {tools.length} tools shown</p>
