@@ -13,6 +13,11 @@ Priorities are provisional and may be reshuffled after validating libraries and 
 - [ ] Verify complete cleanup policy with component-level lifecycle tests
 - [x] Check PDF, PNG and JPEG file signatures before processing
 
+## Privacy transparency
+- [x] Show local processing and resource limits before upload for every tool
+- [x] Explain session cleanup, saved downloads, hosting requests and memory limitations
+- [x] Link the privacy notice to current security and retention details
+
 ## Interface quality
 - [x] Remove decorative hero shapes and simplify spacing and typography
 - [x] Shared semantic colours and automatic system light/dark themes
