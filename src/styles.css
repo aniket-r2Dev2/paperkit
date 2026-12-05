@@ -102,3 +102,13 @@ textarea { color: var(--text); background: var(--surface); border: 1px solid var
   .workspace-link { margin-left: 0; }
 }
 input::placeholder,textarea::placeholder { color: var(--muted); opacity: 1; font-weight: 400; }
+
+.processing-notice { margin-bottom: 16px; color: var(--muted); font-size: 14px; line-height: 1.6; }
+.processing-notice p { margin: 6px 0; }
+.privacy-section { padding: 32px 0; scroll-margin-top: 80px; line-height: 1.7; }
+.privacy-section h2 { margin: 0 0 16px; }
+.privacy-section > p, .privacy-section details { max-width: 800px; }
+.privacy-section details { padding: 12px 0; }
+.privacy-section summary { cursor: pointer; font-weight: 600; min-height: 44px; display: list-item; }
+.privacy-section details p { margin: 0 0 12px; }
+.privacy-section > a { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
