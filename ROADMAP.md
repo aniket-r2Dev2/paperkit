@@ -13,6 +13,16 @@ Priorities are provisional and may be reshuffled after validating libraries and 
 - [ ] Verify complete cleanup policy with component-level lifecycle tests
 - [x] Check PDF, PNG and JPEG file signatures before processing
 
+## Interface quality
+- [x] Remove decorative hero shapes and simplify spacing and typography
+- [x] Shared semantic colours and automatic system light/dark themes
+- [x] Keyboard skip link, mobile navigation state and Escape dismissal
+- [x] Tool selection focuses the workspace; Change tool returns to the catalogue
+- [x] Larger helper text and touch targets, responsive catalogue and controls
+- [x] Use system fonts to eliminate external font requests
+- [ ] Full assistive-technology audit across every document editing workflow
+- [ ] Profile large-document performance on lower-memory mobile devices
+
 ## Milestone 1 — First usable release (P0)
 - [x] Upload via drag/drop and file picker with basic type/size validation
 - [x] Local browser processing and downloadable output for implemented tools
