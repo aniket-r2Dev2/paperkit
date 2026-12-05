@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 test('every tool explains local processing and limits before file selection', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
   const cards = page.locator('.tool-card');
   expect(await cards.count()).toBeGreaterThan(20);
