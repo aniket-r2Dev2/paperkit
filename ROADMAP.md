@@ -59,6 +59,14 @@ Priorities are provisional and may be reshuffled after validating libraries and 
 - [x] Edit basic document properties (title, author, subject and keywords)
 - [x] Create, edit and reorder nested bookmarks with verified page destinations
 
+## Integrated PDF editor
+- [x] Document feature comparison, workspace design and staged delivery in [editor design](docs/PDF_EDITOR_DESIGN.md)
+- [x] Visual session-object selection, drag/resize, page navigation, duplicate/delete and undo/redo
+- [ ] Rich text overlays, Unicode fonts, whiteout, freehand and additional shapes
+- [ ] Unified forms, signatures, existing links and comments on one document session
+- [ ] Genuine existing-content text/image editing and find/replace with engine fidelity validation
+- [ ] Advanced form authoring, attachments and optional integrations
+
 ## Milestone 3 — Editing, scans and advanced organization (P2)
 - [x] Add text/image overlays with position/size controls, undo and exported preview
 - [x] Add rectangle/ellipse outlines, highlights and strike-through with color, opacity and line controls

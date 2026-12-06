@@ -1,0 +1,109 @@
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { getDocument, GlobalWorkerOptions, type RenderTask } from 'pdfjs-dist';
+import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { editPdf, type EditorItem } from '../utils/pdfEditor';
+import { transformEditorBox, type EditorBox } from '../utils/editorGeometry';
+import { RESOURCE_LIMITS } from '../utils/resourceLimits';
+GlobalWorkerOptions.workerSrc = workerUrl;
+
+type Props = { file: File; items: EditorItem[]; page: number; selected: number | null; disabled: boolean; onSelect: (id: number) => void; onChange: (id: number, box: EditorBox) => void; onDelete: (id: number) => void };
+type Gesture = { id: number; pointer: number; x: number; y: number; width: number; height: number; box: EditorBox; resize: boolean };
+
+export default function EditorCanvas({ file, items, page, selected, disabled, onSelect, onChange, onDelete }: Props) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const sheet = useRef<HTMLDivElement>(null);
+  const gesture = useRef<Gesture | null>(null);
+  const [draft, setDraft] = useState<{ id: number; box: EditorBox } | null>(null);
+  const [ready, setReady] = useState(false);
+  const [message, setMessage] = useState('Preparing page…');
+  const [noteSize, setNoteSize] = useState({ width: 4, height: 4 });
+  useEffect(() => { gesture.current = null; setDraft(null); }, [file, page, items, disabled]);
+  useEffect(() => { setReady(false); }, [file, page]);
+  useEffect(() => {
+    let stopped = false;
+    let task: ReturnType<typeof getDocument> | undefined;
+    let render: RenderTask | undefined;
+    setMessage('Preparing page…');
+    const timer = window.setTimeout(() => { void draw(); }, 200);
+    async function draw() {
+      try {
+        const deadline = Date.now() + RESOURCE_LIMITS.processingTimeoutMs;
+        const active = () => { if (stopped || Date.now() > deadline) throw new Error('Preview cancelled or timed out.'); };
+        let data = new Uint8Array(await file.arrayBuffer()); active();
+        let warning = '';
+        if (items.length) {
+          try { data = new Uint8Array(await editPdf(data, items, active)); }
+          catch (error) { active(); warning = error instanceof Error ? error.message : 'Complete the object properties to preview edits.'; }
+        }
+        active();
+        task = getDocument({ data, isEvalSupported: false });
+        const pdf = await task.promise; active();
+        const pdfPage = await pdf.getPage(page); active();
+        const natural = pdfPage.getViewport({ scale: 1 });
+        if (![natural.width, natural.height].every(n => Number.isFinite(n) && n > 0)) throw new Error();
+        const viewport = pdfPage.getViewport({ scale: 1100 / Math.max(natural.width, natural.height) });
+        const buffer = document.createElement('canvas');
+        buffer.width = Math.ceil(viewport.width); buffer.height = Math.ceil(viewport.height);
+        render = pdfPage.render({ canvasContext: buffer.getContext('2d')!, viewport });
+        await render.promise; active();
+        if (!canvas.current) return;
+        canvas.current.width = buffer.width; canvas.current.height = buffer.height;
+        canvas.current.getContext('2d')!.drawImage(buffer, 0, 0);
+        setNoteSize({ width: 2200 / natural.width, height: 2200 / natural.height });
+        setReady(true);
+        setMessage(warning ? `Showing original page. ${warning}` : 'Preview includes current edits. Selection outlines are not exported.');
+      } catch { if (!stopped) setMessage('Page preview unavailable. Check the document and object properties.'); }
+      finally { await task?.destroy().catch(() => {}); }
+    }
+    return () => { stopped = true; clearTimeout(timer); render?.cancel(); void task?.destroy().catch(() => {}); };
+  }, [file, items, page]);
+  function boxFor(item: EditorItem): EditorBox { return item.kind === 'comment' ? { ...item, ...noteSize } : item; }
+  function start(event: PointerEvent<HTMLButtonElement>, item: EditorItem, resize = false) {
+    if (disabled || !ready || event.button !== 0 || !sheet.current) return;
+    event.preventDefault(); event.stopPropagation(); onSelect(item.id); event.currentTarget.focus();
+    const bounds = sheet.current.getBoundingClientRect();
+    gesture.current = { id: item.id, pointer: event.pointerId, x: event.clientX, y: event.clientY, width: bounds.width, height: bounds.height, box: boxFor(item), resize };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+  function move(event: PointerEvent<HTMLButtonElement>) {
+    const g = gesture.current;
+    if (!g || g.pointer !== event.pointerId) return;
+    setDraft({ id: g.id, box: transformEditorBox(g.box, (event.clientX - g.x) / g.width * 100, (event.clientY - g.y) / g.height * 100, g.resize) });
+  }
+  function finish(event: PointerEvent<HTMLButtonElement>, cancel = false) {
+    const g = gesture.current;
+    if (!g || g.pointer !== event.pointerId) return;
+    gesture.current = null; setDraft(null);
+    if (!cancel) {
+      const box = transformEditorBox(g.box, (event.clientX - g.x) / g.width * 100, (event.clientY - g.y) / g.height * 100, g.resize);
+      if (['x', 'y', 'width', 'height'].some(key => box[key as keyof EditorBox] !== g.box[key as keyof EditorBox])) onChange(g.id, box);
+    }
+  }
+  return <section className="editor-canvas" aria-label="Visual page editor">
+    <p aria-live="polite">{message}</p>
+    <div className="editor-sheet" ref={sheet} hidden={!ready}>
+      <canvas ref={canvas} role="img" aria-label={`Editing page ${page}`}/>
+      {ready && items.filter(item => item.page === page).map(item => {
+        const index = items.indexOf(item) + 1;
+        const box = draft?.id === item.id ? draft.box : boxFor(item);
+        return <div key={item.id} className={selected === item.id ? 'editor-object is-selected' : 'editor-object'} style={{ left: `${box.x}%`, top: `${box.y}%`, width: `${box.width}%`, height: `${box.height}%` }}>
+          <button type="button" disabled={disabled} className="editor-object-hit" aria-label={`Select overlay ${index}`} aria-pressed={selected === item.id}
+            onClick={() => onSelect(item.id)} onPointerDown={e => start(e, item)} onPointerMove={move} onPointerUp={e => finish(e)} onPointerCancel={e => finish(e, true)}
+            onLostPointerCapture={() => { gesture.current = null; setDraft(null); }}
+            onKeyDown={e => {
+              if (e.key === 'Escape') { gesture.current = null; setDraft(null); return; }
+              if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); onDelete(item.id); return; }
+              const delta: Record<string, number[]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+              if (delta[e.key]) { e.preventDefault(); const [x, y] = delta[e.key]; onChange(item.id, transformEditorBox(boxFor(item), x * (e.shiftKey ? 5 : 1), y * (e.shiftKey ? 5 : 1))); }
+            }}><span>{index}</span></button>
+          {selected === item.id && item.kind !== 'comment' && <button type="button" disabled={disabled} className="editor-resize" aria-label={`Resize overlay ${index}`} onPointerDown={e => start(e, item, true)} onPointerMove={move} onPointerUp={e => finish(e)} onPointerCancel={e => finish(e, true)} onLostPointerCapture={() => { gesture.current = null; setDraft(null); }} onKeyDown={e => {
+            if (e.key === 'Escape') { gesture.current = null; setDraft(null); }
+            const delta: Record<string, number[]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+            if (delta[e.key]) { e.preventDefault(); const [x, y] = delta[e.key]; onChange(item.id, transformEditorBox(item, x * (e.shiftKey ? 5 : 1), y * (e.shiftKey ? 5 : 1), true)); }
+          }}>↘</button>}
+        </div>;
+      })}
+    </div>
+    <p className="inline-help">Select an added object to move it. Drag its corner to resize, or use arrow keys (Shift for larger steps). Delete removes the selected object; Escape cancels a drag. Numeric properties below provide exact placement. Existing page content is not selectable yet.</p>
+  </section>;
+}
