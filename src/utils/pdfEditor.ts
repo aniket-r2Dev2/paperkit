@@ -3,7 +3,7 @@ import { validatePageCount, validateOutputSize } from './resourceLimits';
 export type MarkupKind = 'rectangle' | 'ellipse' | 'highlight' | 'strike';
 export type MarkupStyle = { kind: MarkupKind; color: string; opacity: number; thickness: number };
 export type EditorItem = { id: number; page: number; x: number; y: number; width: number; height: number } & (
-  { kind: 'text'; text: string } | { kind: 'image'; bytes: Uint8Array; format: 'png' | 'jpg' } | MarkupStyle | { kind: 'web-link'; url: string } | { kind: 'page-link'; destination: number } | { kind: 'comment'; text: string; author: string }
+  { kind: 'text'; text: string; fontFamily?: 'Helvetica' | 'Times' | 'Courier'; bold?: boolean; italic?: boolean; fontSize?: number; textColor?: string } | { kind: 'image'; bytes: Uint8Array; format: 'png' | 'jpg' } | MarkupStyle | { kind: 'web-link'; url: string } | { kind: 'page-link'; destination: number } | { kind: 'comment'; text: string; author: string }
 );
 export function validateLinkUrl(value: string): string {
   if(value.length>2048||/[\u0000-\u0020\u007f]/.test(value))throw new Error('Enter an HTTP or HTTPS URL without spaces, control characters or credentials (up to 2048 characters).');
@@ -41,7 +41,7 @@ export async function editPdf(source: Uint8Array, items: EditorItem[], active:()
   if(!items.length||items.length>50)throw new Error('Add between 1 and 50 overlays.');
   const pdf=await PDFDocument.load(source,{updateMetadata:false});active();
   const count=pdf.getPageCount();const limit=validatePageCount(count);if(limit)throw new Error(limit);
-  const font=await pdf.embedFont(StandardFonts.Helvetica);
+
   for(const item of items){
     active();
     if(!Number.isInteger(item.page)||item.page<1||item.page>count)throw new Error(`Choose a page from 1 to ${count}.`);
@@ -56,16 +56,27 @@ export async function editPdf(source: Uint8Array, items: EditorItem[], active:()
         Name:'Note',C:[1,0.85,0.2],F:4,Open:false,P:page.ref});
       page.node.addAnnot(pdf.context.register(annotation));
     }else if(item.kind==='text'){
+      const family=item.fontFamily??'Helvetica';
+      const fonts={Helvetica:[StandardFonts.Helvetica,StandardFonts.HelveticaBold,StandardFonts.HelveticaOblique,StandardFonts.HelveticaBoldOblique],Times:[StandardFonts.TimesRoman,StandardFonts.TimesRomanBold,StandardFonts.TimesRomanItalic,StandardFonts.TimesRomanBoldItalic],Courier:[StandardFonts.Courier,StandardFonts.CourierBold,StandardFonts.CourierOblique,StandardFonts.CourierBoldOblique]};
+      if(!Object.hasOwn(fonts,family))throw new Error('Choose a supported font family.');
+      if(item.fontSize!==undefined&&(!Number.isFinite(item.fontSize)||item.fontSize<6||item.fontSize>144))throw new Error('Font size must be between 6 and 144 pt.');
+      const hex=item.textColor??'#000000';
+      if(!/^#[0-9a-f]{6}$/i.test(hex))throw new Error('Choose a valid text color.');
+      const color=rgb(parseInt(hex.slice(1,3),16)/255,parseInt(hex.slice(3,5),16)/255,parseInt(hex.slice(5,7),16)/255);
+      const font=await pdf.embedFont(fonts[family][(item.bold?1:0)+(item.italic?2:0)]);
+
       if(!item.text.trim()||item.text.length>200||/[\r\n]/.test(item.text))throw new Error('Text must be one non-empty line of up to 200 characters.');
-      try{font.encodeText(item.text);}catch{throw new Error('Use Western European characters supported by Helvetica.');}
+      try{font.encodeText(item.text);}catch{throw new Error('Use Western European characters supported by the selected standard font.');}
       // Fit both font ascent and descenders inside the same visual box used for images.
       const unitWidth=font.widthOfTextAtSize(item.text,1);
       const unitHeight=font.heightAtSize(1,{descender:true});
-      const size=Math.min(box.width/unitWidth,box.height/unitHeight,144);
+      const fitSize=Math.min(box.width/unitWidth,box.height/unitHeight,144);
+      const size=item.fontSize??fitSize;
+      if(size>fitSize+0.001)throw new Error('Text does not fit. Enlarge its box or reduce font size.');
       if(!Number.isFinite(size)||size<6)throw new Error('Text is too small. Enlarge its box or shorten the text.');
       const descent=font.heightAtSize(size,{descender:true})-font.heightAtSize(size,{descender:false});
       const radians=box.rotate.angle*Math.PI/180;
-      page.drawText(item.text,{x:box.x-descent*Math.sin(radians),y:box.y+descent*Math.cos(radians),font,size,rotate:box.rotate});
+      page.drawText(item.text,{x:box.x-descent*Math.sin(radians),y:box.y+descent*Math.cos(radians),font,size,color,rotate:box.rotate});
     }else if(item.kind==='image'){
       if(!item.bytes.length||item.bytes.length>2*1024*1024)throw new Error('Each image must be 2 MB or smaller.');
       const image=item.format==='png'?await pdf.embedPng(item.bytes):await pdf.embedJpg(item.bytes);active();

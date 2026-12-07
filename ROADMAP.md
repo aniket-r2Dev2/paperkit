@@ -62,7 +62,8 @@ Priorities are provisional and may be reshuffled after validating libraries and 
 ## Integrated PDF editor
 - [x] Document feature comparison, workspace design and staged delivery in [editor design](docs/PDF_EDITOR_DESIGN.md)
 - [x] Visual session-object selection, drag/resize, page navigation, duplicate/delete and undo/redo
-- [ ] Rich text overlays, Unicode fonts, whiteout, freehand and additional shapes
+- [x] Standard font families, bold/italic, explicit size and text color for added text
+- [ ] Multiline and rich text overlays, Unicode fonts, whiteout, freehand and additional shapes
 - [ ] Unified forms, signatures, existing links and comments on one document session
 - [ ] Genuine existing-content text/image editing and find/replace with engine fidelity validation
 - [ ] Advanced form authoring, attachments and optional integrations
