@@ -1,0 +1,22 @@
+import {test,expect} from '@playwright/test';
+import {PDFDocument,PDFDict,PDFName} from 'pdf-lib';
+import {readFile} from 'node:fs/promises';
+test('text formatting exports selected font and invalidates download on undo',async({page})=>{
+ const pdf=await PDFDocument.create();pdf.addPage([400,600]);
+ await page.emulateMedia({reducedMotion:'reduce'});await page.goto('/');
+ await page.getByRole('button',{name:/^Add text & images/}).click();
+ await page.locator('input[type=file]').first().setInputFiles({name:'text.pdf',mimeType:'application/pdf',buffer:Buffer.from(await pdf.save())});
+ await page.getByRole('button',{name:'Add text',exact:true}).click();
+ await page.getByLabel('Overlay 1 font family',{exact:true}).selectOption('Courier');
+ await page.getByLabel('Overlay 1 bold',{exact:true}).check();
+ await page.getByLabel('Overlay 1 italic',{exact:true}).check();
+ await page.getByLabel('Overlay 1 font size',{exact:true}).fill('12');
+ await page.getByLabel('Overlay 1 text color',{exact:true}).fill('#cc2200');
+ await page.getByRole('button',{name:'Preview edited PDF',exact:true}).click();
+ const link=page.getByRole('link',{name:'Download edited PDF',exact:true});await expect(link).toBeVisible();
+ const event=page.waitForEvent('download');await link.click();const bytes=await readFile((await(await event).path())!);
+ const saved=await PDFDocument.load(bytes);const fonts=saved.getPage(0).node.Resources()!.lookup(PDFName.of('Font'),PDFDict);
+ expect(fonts.values().map(ref=>saved.context.lookup(ref,PDFDict).get(PDFName.of('BaseFont'))?.toString())).toContain('/Courier-BoldOblique');
+ await page.getByRole('button',{name:'Undo last change',exact:true}).click();await expect(link).toHaveCount(0);
+ await expect(page.getByLabel('Overlay 1 text color',{exact:true})).toHaveValue('#000000');
+});
