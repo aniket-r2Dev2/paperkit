@@ -125,7 +125,7 @@ function candidatesInStream(page: PDFPage, stream: number, bytes: Uint8Array, ac
       positioned = textShow = false;
     } else if (block) {
       if (word === 'ET' || ['Tm', 'Td', 'TD', 'T*'].includes(word)) {
-        if (pending) block.push(pending);
+        if (pending && block.length < limit - results.length) block.push(pending);
         pending = undefined;
         textShow = false;
         positioned = true;
@@ -236,10 +236,11 @@ async function indexPages(
       if (!candidates.length) continue;
       const view = await document.getPage(pageNumber);
       const viewport = view.getViewport({ scale: 1 });
-      const entries = await readTextItems(view, active, Math.min(maxTextItemsPerPage, remainingItems));
+      const pageItemLimit = Math.min(maxTextItemsPerPage, remainingItems);
+      const entries = await readTextItems(view, active, pageItemLimit);
       view.cleanup();
+      remainingItems -= entries?.length ?? pageItemLimit;
       if (!entries) continue;
-      remainingItems -= entries.length;
       const matches = groupByText(entries, entry => entry.str);
       const runs: VerifiedRun[] = [];
       for (const [text, group] of groupByText(candidates, candidate => candidate.text)) {

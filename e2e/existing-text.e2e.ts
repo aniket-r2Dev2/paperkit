@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { PDFDocument, PDFName, StandardFonts } from 'pdf-lib';
+import { PDFDocument, PDFName, StandardFonts, degrees } from 'pdf-lib';
 import { readFile } from 'node:fs/promises';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
@@ -15,6 +15,10 @@ async function openEditor(page: Page) {
   second.node.set(PDFName.of('Resources'), first.node.get(PDFName.of('Resources'))!);
   source.addPage([400, 600]);
 
+  await uploadToEditor(page, source);
+}
+
+async function uploadToEditor(page: Page, source: PDFDocument) {
   await page.goto('/');
   await page.getByRole('button', { name: /^Add text & images/ }).click();
   await page.locator('input[type=file]').first().setInputFiles({
@@ -104,4 +108,37 @@ test('finds matching source text across pages and commits Replace All as one ver
   await expect(page.getByRole('button', { name: 'Preview edited PDF', exact: true })).toBeDisabled();
   await page.getByLabel('Editing page', { exact: true }).selectOption('3');
   await expect(page.getByLabel('Text on this page', { exact: true })).toBeDisabled();
+});
+
+test('replaces one of two literal matches in a run and preserves unsupported text on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const source = await PDFDocument.create();
+  const sheet = source.addPage([400, 600]);
+  sheet.drawText('Case? Case?', { x: 50, y: 500, size: 14 });
+  sheet.drawText('Rotated marker', { x: 70, y: 100, size: 14, rotate: degrees(90) });
+  await uploadToEditor(page, source);
+
+  const find = page.getByRole('textbox', { name: 'Find text', exact: true });
+  await find.fill('Rotated marker');
+  await expect(page.getByText('0 matches in 0 supported text runs.')).toBeVisible();
+  await find.fill('Case?');
+  await expect(page.getByText('2 matches in 1 supported text run.')).toBeVisible();
+  await find.press('Enter');
+  await expect(page.getByText('Match 1 of 2 on page 1.')).toBeVisible();
+  await find.press('Enter');
+  await expect(page.getByText('Match 2 of 2 on page 1.')).toBeVisible();
+
+  const replacement = page.getByRole('textbox', { name: 'Replace with', exact: true });
+  await replacement.fill('Ω');
+  await page.getByRole('button', { name: 'Replace match' }).click();
+  await expect(page.getByRole('alert')).toContainText('original font cannot encode');
+  await expect(page.getByRole('button', { name: 'Preview edited PDF' })).toBeDisabled();
+  await replacement.fill('$');
+  await page.getByRole('button', { name: 'Replace match' }).click();
+  await expect(page.getByRole('textbox', { name: 'Edit selected text' })).toHaveValue('Case? $');
+  expect((await exportText(page))[0].map(item => item.text)).toEqual(['Case? $', 'Rotated marker']);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByRole('button', { name: 'Clear all', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Edit existing PDF text' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Download edited PDF' })).toHaveCount(0);
 });
