@@ -2,14 +2,15 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { getDocument, GlobalWorkerOptions, type RenderTask } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { editPdf, type EditorItem } from '../utils/pdfEditor';
+import { replaceExistingText, type ExistingTextChanges, type ExistingTextRun } from '../utils/pdfExistingText';
 import { transformEditorBox, type EditorBox } from '../utils/editorGeometry';
 import { RESOURCE_LIMITS } from '../utils/resourceLimits';
 GlobalWorkerOptions.workerSrc = workerUrl;
 
-type Props = { file: File; items: EditorItem[]; page: number; selected: number | null; disabled: boolean; onSelect: (id: number) => void; onChange: (id: number, box: EditorBox) => void; onDelete: (id: number) => void };
+type Props = { text: ExistingTextChanges; textBytes?: Uint8Array; textRuns: ExistingTextRun[] | null; selectedText?: string; onSelectText: (run: ExistingTextRun) => void; file: File; items: EditorItem[]; page: number; selected: number | null; disabled: boolean; onSelect: (id: number) => void; onChange: (id: number, box: EditorBox) => void; onDelete: (id: number) => void };
 type Gesture = { id: number; pointer: number; x: number; y: number; width: number; height: number; box: EditorBox; resize: boolean };
 
-export default function EditorCanvas({ file, items, page, selected, disabled, onSelect, onChange, onDelete }: Props) {
+export default function EditorCanvas({ file, items, page, selected, disabled, onSelect, onChange, onDelete, text, textBytes, textRuns, selectedText, onSelectText }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
@@ -29,7 +30,7 @@ export default function EditorCanvas({ file, items, page, selected, disabled, on
       try {
         const deadline = Date.now() + RESOURCE_LIMITS.processingTimeoutMs;
         const active = () => { if (stopped || Date.now() > deadline) throw new Error('Preview cancelled or timed out.'); };
-        let data = new Uint8Array(await file.arrayBuffer()); active();
+        let data = new Uint8Array(textBytes ?? await replaceExistingText(new Uint8Array(await file.arrayBuffer()), text, active)); active();
         let warning = '';
         if (items.length) {
           try { data = new Uint8Array(await editPdf(data, items, active)); }
@@ -51,12 +52,12 @@ export default function EditorCanvas({ file, items, page, selected, disabled, on
         canvas.current.getContext('2d')!.drawImage(buffer, 0, 0);
         setNoteSize({ width: 2200 / natural.width, height: 2200 / natural.height });
         setReady(true);
-        setMessage(warning ? `Showing original page. ${warning}` : 'Preview includes current edits. Selection outlines are not exported.');
+        setMessage(warning ? `Showing the page without overlays. ${warning}` : 'Preview includes current edits. Selection outlines are not exported.');
       } catch { if (!stopped) setMessage('Page preview unavailable. Check the document and object properties.'); }
       finally { await task?.destroy().catch(() => {}); }
     }
     return () => { stopped = true; clearTimeout(timer); render?.cancel(); void task?.destroy().catch(() => {}); };
-  }, [file, items, page]);
+  }, [file, items, page, text, textBytes]);
   function boxFor(item: EditorItem): EditorBox { return item.kind === 'comment' ? { ...item, ...noteSize } : item; }
   function start(event: PointerEvent<HTMLButtonElement>, item: EditorItem, resize = false) {
     if (disabled || !ready || event.button !== 0 || !sheet.current) return;
@@ -83,7 +84,13 @@ export default function EditorCanvas({ file, items, page, selected, disabled, on
     <p aria-live="polite">{message}</p>
     <div className="editor-sheet" ref={sheet} hidden={!ready}>
       <canvas ref={canvas} role="img" aria-label={`Editing page ${page}`}/>
-      {ready && items.filter(item => item.page === page).map(item => {
+      {ready && textRuns?.filter(run => run.page === page).map(run => <button type="button" key={run.id}
+        className="editor-text-hit" aria-label={`Edit text: ${text[run.id] ?? run.text}`} disabled={disabled}
+        aria-pressed={selectedText === run.id} onClick={() => {
+          onSelectText(run);
+          document.getElementById('existing-text-draft')?.focus();
+        }} style={{ left: `${run.box.x}%`, top: `${run.box.y}%`, width: `${run.box.width}%`, height: `${run.box.height}%` }}/>)}
+      {ready && !textRuns && items.filter(item => item.page === page).map(item => {
         const index = items.indexOf(item) + 1;
         const box = draft?.id === item.id ? draft.box : boxFor(item);
         return <div key={item.id} className={selected === item.id ? 'editor-object is-selected' : 'editor-object'} style={{ left: `${box.x}%`, top: `${box.y}%`, width: `${box.width}%`, height: `${box.height}%` }}>
@@ -104,6 +111,6 @@ export default function EditorCanvas({ file, items, page, selected, disabled, on
         </div>;
       })}
     </div>
-    <p className="inline-help">Select an added object to move it. Drag its corner to resize, or use arrow keys (Shift for larger steps). Delete removes the selected object; Escape cancels a drag. Numeric properties below provide exact placement. Existing page content is not selectable yet.</p>
+    <p className="inline-help">{textRuns ? 'Select an outlined text run to edit it.' : 'Select an added object to move it. Drag its corner to resize, or use arrow keys (Shift for larger steps). Delete removes the selected object; Escape cancels a drag. Numeric properties below provide exact placement.'}</p>
   </section>;
 }

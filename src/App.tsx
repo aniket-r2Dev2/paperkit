@@ -30,7 +30,7 @@ const tools = [
  {key:'mix' as const,label:'Alternate & mix PDFs',description:'Interleave two PDFs, including front and back scans.',icon:Files},
  {key:'comments' as const,label:'Edit PDF comments',description:'Edit or remove existing standalone sticky notes.',icon:FileText},
  {key:'links' as const,label:'Edit PDF links',description:'Change or remove existing web and page links.',icon:FileText},
- {key:'editor' as const,label:'Add text & images',description:'Place text, images, markup, links and comments on PDF pages.',icon:FileText},
+ {key:'editor' as const,label:'Add text & images',description:'Edit supported PDF text and add images, markup, links and comments.',icon:FileText},
  {key:'protect' as const,label:'Protect PDF',description:'Add password protection to your PDF.',icon:LockKeyhole},
  {key:'unlock' as const,label:'Unlock PDF',description:'Remove encryption with the correct password.',icon:LockKeyhole},
  {key:'merge' as const,label:'Merge PDF',description:'Combine PDFs and images in the order you choose.',icon:Files,tag:'Popular'},
@@ -423,7 +423,7 @@ export default function App() {
      {(activeTool==='protect'||activeTool==='unlock')&&(files.length===1?<PdfSecurity key={activeTool+files[0].name+files[0].size+files[0].lastModified} file={files[0]} mode={activeTool}/>:<p>Choose one PDF to {activeTool}.</p>)}
      {activeTool==='comments'&&(files.length===1?<PdfComments key={files[0].name+files[0].size+files[0].lastModified} file={files[0]}/>:<p>Choose one PDF to edit its comments.</p>)}
      {activeTool==='links'&&(files.length===1?<PdfLinks key={files[0].name+files[0].size+files[0].lastModified} file={files[0]}/>:<p>Choose one PDF to edit its links.</p>)}
-     {activeTool==='editor'&&(files.length===1?<PdfEditor key={files[0].name+files[0].size+files[0].lastModified} file={files[0]}/>:<p>Choose one PDF to add text and images.</p>)}
+     {activeTool==='editor'&&(files.length===1?<PdfEditor key={files[0].name+files[0].size+files[0].lastModified} file={files[0]}/>:<p>Choose one PDF to edit text or add overlays.</p>)}
      {activeTool==='bookmarks'&&(files.length===1?<PdfBookmarks key={files[0].name+files[0].size+files[0].lastModified} file={files[0]}/>:<p>Choose one PDF to add bookmarks.</p>)}
      {activeTool==='metadata'&&(files.length===1?<PdfMetadata key={files[0].name+files[0].size+files[0].lastModified} file={files[0]}/>:<p>Choose one PDF to edit its properties.</p>)}
      {activeTool==='forms'&&(files.length===1?<FillForm key={files[0].name+files[0].size+files[0].lastModified} file={files[0]}/>:<p>Choose one PDF with existing form fields.</p>)}
