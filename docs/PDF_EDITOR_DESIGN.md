@@ -24,7 +24,7 @@ Reference: https://www.sejda.com/pdf-editor (reviewed 6 December 2026). The comp
 | Capability family | Paperkit baseline | Planned work |
 | --- | --- | --- |
 | Visual editing | Numeric overlay placement, exported preview | Stage 1: selectable canvas objects, drag/resize, page navigation, duplicate and redo |
-| Text | Single-line Helvetica overlays | Stage 2: multiline, explicit typography, Unicode fonts, alignment; evaluate a genuine content-editing engine for existing text and find/replace |
+| Text | Formatted single-line overlays and verified replacement of supported source text, including document-wide find/replace | Multiline and Unicode overlays, alignment, embedded/custom font editing and matches spanning text runs |
 | Images | Add PNG/JPEG overlays | Drag/resize session images; later replace/remove original image objects and stamps |
 | Markup | Rectangle/ellipse outlines, highlights, strike-through | Fill colors, line/arrow, underline, freehand and text-selection anchoring |
 | Whiteout | None | Opaque cover with clear distinction from secure content removal |
@@ -41,14 +41,20 @@ Reference: https://www.sejda.com/pdf-editor (reviewed 6 December 2026). The comp
 
 1. Visual canvas and editing history on the existing verified export engine. Retain all existing controls and regression tests.
 2. Rich overlay tools and unified forms/signatures/links/comments. Each integration must share one document state rather than repeatedly flattening exports.
-3. Genuine existing-content editing and find/replace. Evaluate engines against embedded/subset fonts, ligatures, rotated text, RTL, images, clipping, transparency and licensing. White rectangles with replacement text do not satisfy this requirement.
+3. Extend existing-content editing and find/replace beyond the initial supported source text. Evaluate engines against embedded/subset fonts, ligatures, rotated text, RTL, images, clipping, transparency and licensing.
 4. Advanced form creation, attachments, stamps and explicitly authorized optional integrations. OCR remains a separately scoped scan workflow.
+
+## Existing-text editing
+
+Existing-text selection and Find & Replace share the same content-stream editor. PaperKit selects independently positioned, single-line text with supported standard PDF fonts and WinAnsi encoding. Replacements retain the original font and position and must fit within the original width. Search matches literal text within supported runs, optionally matches case and searches all supported pages. Replace All is verified as one change before entering undo history. Verification reopens the rewritten document with PDF.js and compares text and baseline positions for every text item on affected pages.
+
+The initial implementation skips scans, custom and embedded fonts, rotated text runs, and strings that span multiple PDF text operands. The scan for editable content is bounded to 4,000 text runs and 64 MiB of decoded page streams, with up to 200 changed runs per document. Extraction is also bounded by text-item counts per page and document. Editing the visible text is suitable for document revisions. Use a dedicated redaction operation to remove sensitive data.
 
 ## Architecture and safeguards
 
 The source File remains immutable. Session objects use page numbers and percentages in the visible cropped/rotated page coordinate system. Canvas manipulation and numeric controls update the same objects. Drag previews commit one undo step per gesture; Escape cancels. Keyboard arrows move objects, Delete removes, and numeric width/height provide resizing alternatives. Undo and redo retain at most 20 snapshots; a new edit clears redo. Binary image buffers are shared rather than copied into each snapshot.
 
-Render only the active page at a bounded resolution. Cancel obsolete rendering and invalidate stale exports on edits, undo, redo and file changes. Keep the existing 50-object, input, output and deadline limits until measured performance supports raising them. Do not advertise true text replacement, secure redaction, full Unicode or full Sejda parity before implemented and validated.
+Render only the active page at a bounded resolution. Cancel obsolete rendering and invalidate stale exports on edits, undo, redo and file changes. Keep the existing 50-object, input, output and deadline limits until measured performance supports raising them. Describe the supported source text accurately and expand coverage only when the exported content can be validated.
 
 ## Acceptance gates
 

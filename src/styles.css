@@ -132,3 +132,7 @@ input::placeholder,textarea::placeholder { color: var(--muted); opacity: 1; font
 .editor-item.is-selected { border-color: var(--blue); }
 .visual-editor .option-row > button { min-height: 44px; }
 @media (max-width: 650px) { .editor-canvas { padding: 8px; } .editor-document-bar .option-row { width: 100%; } .editor-document-bar button { flex: 1; } }
+
+.editor-text-hit { position: absolute; min-width: 0; min-height: 0; padding: 0; border: 1px dashed #0756a8; border-radius: 2px; background: #1976d21a; cursor: text; }
+.editor-text-hit:hover, .editor-text-hit[aria-pressed="true"] { background: #1976d249; outline: 2px solid #0756a8; }
+.editor-existing-text select { max-width: min(34ch, 75vw); }

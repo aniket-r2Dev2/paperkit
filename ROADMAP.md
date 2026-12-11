@@ -64,9 +64,12 @@ Priorities are provisional and may be reshuffled after validating libraries and 
 - [x] Visual session-object selection, drag/resize, page navigation, duplicate/delete and undo/redo
 - [x] Standard font families, bold/italic, explicit size and text color for added text
 - [ ] Multiline and rich text overlays, Unicode fonts, whiteout, freehand and additional shapes
-- [ ] Unified forms, signatures, existing links and comments on one document session
-- [ ] Genuine existing-content text/image editing and find/replace with engine fidelity validation
-- [ ] Advanced form authoring, attachments and optional integrations
+- [ ] Unified forms, signatures, existing links and comments on one document session, including email/phone links and repeat placement
+- [x] Edit supported existing text and find/replace it across pages, with shared undo/redo and independently verified selectable output
+- [ ] Expand existing-text support to embedded and subset fonts, original-text formatting, wider replacements, complex layouts, links in search and matches spanning text runs
+- [ ] Replace or remove existing images and add stamps
+- [ ] Match the editor’s remaining form tools: field creation, detection, dropdowns, signature boxes and tab order
+- [ ] Add blank documents and page insertion, attachment management, and opt-in cloud import/export and fill-and-sign sharing
 
 ## Milestone 3 — Editing, scans and advanced organization (P2)
 - [x] Add text/image overlays with position/size controls, undo and exported preview

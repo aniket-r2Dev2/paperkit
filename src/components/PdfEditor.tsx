@@ -2,14 +2,25 @@ import { useEffect, useRef, useState } from 'react';
 import { PDFDocument } from 'pdf-lib';
 import PdfPreview from './PdfPreview';
 import EditorCanvas from './EditorCanvas';
+import ExistingTextControls from './ExistingTextControls';
+import { readExistingText, replaceExistingText, type ExistingTextChanges, type ExistingTextRun } from '../utils/pdfExistingText';
 import { editPdf, type EditorItem, type MarkupKind } from '../utils/pdfEditor';
 import { validateFileSignatures } from '../utils/fileValidation';
 import { RESOURCE_LIMITS, validatePageCount } from '../utils/resourceLimits';
 
+type EditSession = { items: EditorItem[]; text: ExistingTextChanges };
+const emptySession: EditSession = { items: [], text: {} };
+
 export default function PdfEditor({file}: {file: File}) {
-  const [items,setItems]=useState<EditorItem[]>([]);
-  const [history,setHistory]=useState<EditorItem[][]>([]);
-  const [future,setFuture]=useState<EditorItem[][]>([]);
+  const [session,setSession]=useState<EditSession>(emptySession);
+  const { items, text } = session;
+  const [history,setHistory]=useState<EditSession[]>([]);
+  const [future,setFuture]=useState<EditSession[]>([]);
+  const [runs, setRuns] = useState<ExistingTextRun[] | null>(null);
+  const [textMode, setTextMode] = useState(false);
+  const [selectedText, setSelectedText] = useState<string>();
+  const [textMessage, setTextMessage] = useState('');
+  const verifiedText = useRef<{ file: File; changes: ExistingTextChanges; bytes: Uint8Array }>();
   const [currentPage,setCurrentPage]=useState(1);
   const [selected,setSelected]=useState<number|null>(null);
   const [count,setCount]=useState(0);
@@ -21,7 +32,7 @@ export default function PdfEditor({file}: {file: File}) {
   useEffect(()=>()=>{if(output)URL.revokeObjectURL(output);},[output]);
   useEffect(()=>{
     const id=++generation.current;
-    setItems([]);setHistory([]);setFuture([]);setCurrentPage(1);setSelected(null);setCount(0);setError('');setOutput('');setPreview(null);
+    setSession(emptySession);setRuns(null);setTextMode(false);setSelectedText(undefined);setTextMessage('');verifiedText.current=undefined;setHistory([]);setFuture([]);setCurrentPage(1);setSelected(null);setCount(0);setError('');setOutput('');setPreview(null);
     async function read(){try{
       if(file.size>RESOURCE_LIMITS.maxFileBytes||!file.name.toLowerCase().endsWith('.pdf')||await validateFileSignatures([file]))throw new Error();
       const pdf=await PDFDocument.load(await file.arrayBuffer());
@@ -30,8 +41,58 @@ export default function PdfEditor({file}: {file: File}) {
     }catch{if(generation.current===id)setError('Choose a valid, unencrypted PDF with up to 500 pages and no more than 50 MB.');}}
     void read();return()=>{generation.current++;};
   },[file]);
-  function invalidate(){generation.current++;setOutput('');setPreview(null);setError('');setBusy(false);}
-  function change(next:EditorItem[]){invalidate();setHistory(old=>[...old,items].slice(-20));setFuture([]);setItems(next);}
+  function invalidate(){generation.current++;setOutput('');setPreview(null);setError('');setTextMessage('');setBusy(false);}
+  function change(next:EditorItem[], changes=text){invalidate();setHistory(old=>[...old,session].slice(-20));setFuture([]);setSession({items:next,text:changes});}
+  function checkPending(id: number) {
+    const deadline = Date.now() + RESOURCE_LIMITS.processingTimeoutMs;
+    return () => {
+      if (generation.current !== id || Date.now() > deadline) throw new Error('Processing cancelled or timed out.');
+    };
+  }
+  function selectText(run: ExistingTextRun) {
+    setSelectedText(run.id);
+    setCurrentPage(run.page);
+    setSelected(null);
+  }
+  async function toggleTextMode() {
+    if (textMode) { setTextMode(false); return; }
+    if (runs) { setTextMode(true); return; }
+    const id = ++generation.current;
+    const active = checkPending(id);
+    setError('');
+    setBusy(true);
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const indexed = await readExistingText(bytes, active);
+      active();
+      setRuns(indexed);
+      setTextMode(true);
+    } catch (error) {
+      if (id === generation.current) setError(error instanceof Error ? error.message : 'Could not identify editable PDF text.');
+    } finally {
+      if (id === generation.current) setBusy(false);
+    }
+  }
+  async function applyText(changes: ExistingTextChanges, message: string) {
+    const id = ++generation.current;
+    const active = checkPending(id);
+    setError('');
+    setTextMessage('');
+    setBusy(true);
+    try {
+      const bytes = await replaceExistingText(new Uint8Array(await file.arrayBuffer()), changes, active);
+      active();
+      verifiedText.current = { file, changes, bytes };
+      change(items, changes);
+      setTextMessage(message);
+    } catch (error) {
+      if (id === generation.current) setError(error instanceof Error ? error.message : 'Could not change existing PDF text.');
+    } finally {
+      if (id === generation.current) setBusy(false);
+    }
+  }
+  const textBytes = verifiedText.current?.file === file && verifiedText.current.changes === text
+    ? verifiedText.current.bytes : undefined;
   function update(id:number, values:Partial<EditorItem>){change(items.map(item=>item.id===id?{...item,...values} as EditorItem:item));}
   function base(){return {id:++sequence.current,page:currentPage,x:10,y:10,width:40,height:10};}
   function addMarkup(kind:MarkupKind){change([...items,{...base(),kind,height:kind==='strike'?5:20,color:kind==='highlight'?'#ffff00':'#e02020',opacity:kind==='highlight'?0.35:1,thickness:2}]);}
@@ -50,22 +111,25 @@ export default function PdfEditor({file}: {file: File}) {
   }
   async function save(){
     invalidate();const id=generation.current;setBusy(true);
-    const deadline=Date.now()+RESOURCE_LIMITS.processingTimeoutMs;
-    const active=()=>{if(id!==generation.current||Date.now()>deadline)throw new Error('Processing cancelled or timed out.');};
+    const active=checkPending(id);
     try{
-      const bytes=await editPdf(new Uint8Array(await file.arrayBuffer()),items,active);active();
+      const baseBytes = textBytes ?? await replaceExistingText(new Uint8Array(await file.arrayBuffer()),text,active);
+      active();
+      const bytes=items.length ? await editPdf(baseBytes,items,active) : baseBytes;active();
       const result=new File([bytes as BlobPart],'paperkit-edited.pdf',{type:'application/pdf'});
       setPreview(result);setOutput(URL.createObjectURL(result));
     }catch(e){if(id===generation.current)setError(e instanceof Error?e.message:'Could not edit this PDF.');}
     finally{if(id===generation.current)setBusy(false);}
   }
-  function undo(){if(!history.length)return;invalidate();setFuture(old=>[...old,items].slice(-20));setItems(history[history.length-1]);setHistory(history.slice(0,-1));setSelected(null);}
-  function redo(){if(!future.length)return;invalidate();setHistory(old=>[...old,items].slice(-20));setItems(future[future.length-1]);setFuture(future.slice(0,-1));setSelected(null);}
+  function undo(){if(!history.length)return;invalidate();setFuture(old=>[...old,session].slice(-20));setSession(history[history.length-1]);setHistory(history.slice(0,-1));setSelected(null);}
+  function redo(){if(!future.length)return;invalidate();setHistory(old=>[...old,session].slice(-20));setSession(future[future.length-1]);setFuture(future.slice(0,-1));setSelected(null);}
   const selectedItem=items.find(item=>item.id===selected);
   return <section aria-label="Text and image editor" className="visual-editor">
-    <p>Add text, images, shapes, highlights, strike-through, links and comments over existing pages. Markups become permanent page graphics, not editable PDF comments. This does not edit or remove existing PDF text, and is not a redaction tool. Digital signatures will be invalidated.</p>
+    <p>Edit supported existing text or add text, images, shapes, highlights, strike-through, links and comments. Markup is drawn into the page. Text editing is for document revisions. Use a dedicated redaction tool for sensitive information. Editing invalidates digital signatures.</p>
     <p className="inline-help">Up to 50 overlays. Text supports standard Helvetica, Times and Courier fonts, one line up to 200 characters. Use automatic fitting or choose 6–144 pt. Western European characters only. Images retain their proportions inside the box. Coordinates are percentages from the visible page’s top-left. Preview shows the actual exported result.</p>
     {error&&<p role="alert">{error}</p>}
+    {textMessage&&<p role="status">{textMessage}</p>}
+    <button type="button" disabled={!count||busy} aria-pressed={textMode} onClick={()=>void toggleTextMode()}>Edit existing text</button>
     <div className="option-row"><button type="button" disabled={!count||busy||items.length>=50} onClick={()=>change([...items,{...base(),kind:'text',text:'New text'}])}>Add text</button><label>Add image PNG or JPEG<input type="file" accept="image/png,image/jpeg" disabled={!count||busy||items.length>=50} onChange={e=>{void upload(e.target.files?.[0]);e.target.value='';}}/></label><button type="button" disabled={busy||!history.length} onClick={undo}>Undo last change</button><button type="button" disabled={busy||!future.length} onClick={redo}>Redo last change</button></div>
     <div className="option-row">{(['rectangle','ellipse','highlight','strike'] as const).map(kind=><button key={kind} type="button" disabled={!count||busy||items.length>=50} onClick={()=>addMarkup(kind)}>Add {kind==='strike'?'strike-through':kind}</button>)}</div>
     <div className="option-row"><button type="button" disabled={!count||busy||items.length>=50} onClick={()=>change([...items,{...base(),kind:'web-link',url:''}])}>Add web link</button><button type="button" disabled={!count||busy||items.length>=50} onClick={()=>change([...items,{...base(),kind:'page-link',destination:1}])}>Add page link</button></div>
@@ -75,7 +139,11 @@ export default function PdfEditor({file}: {file: File}) {
     <p className="inline-help">Highlights use translucent color; strike-through runs through the center of its box. Shapes are outlines. Position and size them with the fields below, then preview. Existing text remains selectable.</p>
     {count>0&&<>
       <div className="editor-document-bar"><strong title={file.name}>{file.name}</strong><div className="option-row"><button type="button" disabled={currentPage<=1} onClick={()=>setCurrentPage(p=>p-1)}>Previous editing page</button><label>Editing page<select aria-label="Editing page" value={currentPage} onChange={e=>{setCurrentPage(Number(e.target.value));setSelected(null);}}>{Array.from({length:count},(_,i)=><option key={i+1} value={i+1}>{i+1} of {count}</option>)}</select></label><button type="button" disabled={currentPage>=count} onClick={()=>setCurrentPage(p=>p+1)}>Next editing page</button></div></div>
-      <EditorCanvas file={file} items={items} page={currentPage} selected={selected} disabled={busy} onSelect={setSelected} onChange={update} onDelete={id=>{change(items.filter(item=>item.id!==id));setSelected(null);}}/>
+      <EditorCanvas file={file} items={items} page={currentPage} selected={selected} disabled={busy} onSelect={setSelected} onChange={update}
+        text={text} textBytes={textBytes} textRuns={textMode ? runs : null} selectedText={selectedText} onSelectText={selectText}
+        onDelete={id=>{change(items.filter(item=>item.id!==id));setSelected(null);}}/>
+      {textMode && runs && <ExistingTextControls runs={runs} page={currentPage} changes={text} busy={busy}
+        selected={runs.find(run=>run.id===selectedText && run.page===currentPage)} onSelect={selectText} onApply={(changes,message)=>void applyText(changes,message)}/>}
       <div className="option-row"><span>{items.length} of 50 objects</span><button type="button" disabled={busy||!selectedItem||items.length>=50} onClick={()=>{if(selectedItem){const copy={...selectedItem,id:++sequence.current};change([...items,copy]);setSelected(copy.id);}}}>Duplicate selected object</button><button type="button" disabled={busy||!selectedItem} onClick={()=>{change(items.filter(item=>item.id!==selected));setSelected(null);}}>Delete selected object</button></div>
     </>}
     {items.map((item,index)=><fieldset key={item.id} disabled={busy} className={selected===item.id?"editor-item is-selected":"editor-item"}><legend>{({text:'Text',image:'Image',rectangle:'Rectangle',ellipse:'Ellipse',highlight:'Highlight',strike:'Strike-through','web-link':'Web link','page-link':'Page link',comment:'Comment'})[item.kind]} overlay {index+1}</legend>
@@ -90,7 +158,7 @@ export default function PdfEditor({file}: {file: File}) {
       <button type="button" onClick={()=>change(items.filter(entry=>entry.id!==item.id))}>Remove overlay {index+1}</button>
     </fieldset>)}
     <p className="inline-help">Processing stays on this device. Undo and redo retain the last 20 changes until you clear files or switch tools. Later overlays are drawn on top of earlier ones.</p>
-    <button className="primary-button" disabled={busy||!count||!items.length} onClick={save}>{busy?'Preparing preview…':'Preview edited PDF'}</button>
+    <button className="primary-button" disabled={busy||!count||(!items.length&&!Object.keys(text).length)} onClick={save}>{busy?'Preparing preview…':'Preview edited PDF'}</button>
     {busy&&<button className="text-button" onClick={()=>{invalidate();setError('Processing cancelled.');}}>Cancel editing</button>}
     {preview&&<PdfPreview file={preview}/>}
     {output&&<><p role="status">Edited PDF verified. Review the preview before downloading.</p><a className="primary-button" href={output} download="paperkit-edited.pdf">Download edited PDF</a></>}
