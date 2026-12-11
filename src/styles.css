@@ -136,3 +136,6 @@ input::placeholder,textarea::placeholder { color: var(--muted); opacity: 1; font
 .editor-text-hit { position: absolute; min-width: 0; min-height: 0; padding: 0; border: 1px dashed #0756a8; border-radius: 2px; background: #1976d21a; cursor: text; }
 .editor-text-hit:hover, .editor-text-hit[aria-pressed="true"] { background: #1976d249; outline: 2px solid #0756a8; }
 .editor-existing-text select { max-width: min(34ch, 75vw); }
+
+.editor-item .editor-form-checkbox { flex-direction: row; align-items: center; }
+.editor-item select { max-width: min(30ch, 100%); }

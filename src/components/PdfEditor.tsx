@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { PDFDocument } from 'pdf-lib';
 import PdfPreview from './PdfPreview';
 import EditorCanvas from './EditorCanvas';
+import EditorFormControls from './EditorFormControls';
+import { editorFormFieldLabels, type EditorFormFieldType } from '../utils/editorFormFields';
 import ExistingTextControls from './ExistingTextControls';
 import { readExistingText, replaceExistingText, type ExistingTextChanges, type ExistingTextRun } from '../utils/pdfExistingText';
 import { editPdf, type EditorItem, type MarkupKind } from '../utils/pdfEditor';
@@ -21,6 +23,7 @@ export default function PdfEditor({file}: {file: File}) {
   const [selectedText, setSelectedText] = useState<string>();
   const [textMessage, setTextMessage] = useState('');
   const verifiedText = useRef<{ file: File; changes: ExistingTextChanges; bytes: Uint8Array }>();
+  const [newFieldType, setNewFieldType] = useState<EditorFormFieldType>('text');
   const [currentPage,setCurrentPage]=useState(1);
   const [selected,setSelected]=useState<number|null>(null);
   const [count,setCount]=useState(0);
@@ -96,6 +99,31 @@ export default function PdfEditor({file}: {file: File}) {
   function update(id:number, values:Partial<EditorItem>){change(items.map(item=>item.id===id?{...item,...values} as EditorItem:item));}
   function base(){return {id:++sequence.current,page:currentPage,x:10,y:10,width:40,height:10};}
   function addMarkup(kind:MarkupKind){change([...items,{...base(),kind,height:kind==='strike'?5:20,color:kind==='highlight'?'#ffff00':'#e02020',opacity:kind==='highlight'?0.35:1,thickness:2}]);}
+  function addFormField() {
+    const position = base();
+    const fieldType = newFieldType;
+    const initialSize = {
+      text: { width: 40, height: 7 }, multiline: { width: 50, height: 18 },
+      checkbox: { width: 6, height: 4 }, dropdown: { width: 40, height: 7 },
+      radio: { width: 50, height: 18 },
+    }[fieldType];
+    change([...items, {
+      ...position, ...initialSize, kind: 'form-field', fieldType,
+      fieldName: `Field ${position.id}`, fieldValue: '', required: false,
+      choices: fieldType === 'radio' || fieldType === 'dropdown' ? 'Option 1\nOption 2' : undefined,
+    }]);
+    setTextMode(false);
+    setSelected(position.id);
+  }
+  function duplicateSelected() {
+    if (!selectedItem) return;
+    const id = ++sequence.current;
+    const copy = selectedItem.kind === 'form-field'
+      ? { ...selectedItem, id, fieldName: `Field ${id}` }
+      : { ...selectedItem, id };
+    change([...items, copy]);
+    setSelected(id);
+  }
   async function upload(image:File|undefined){
     if(!image)return;
     invalidate();const id=generation.current;setBusy(true);
@@ -125,8 +153,8 @@ export default function PdfEditor({file}: {file: File}) {
   function redo(){if(!future.length)return;invalidate();setHistory(old=>[...old,session].slice(-20));setSession(future[future.length-1]);setFuture(future.slice(0,-1));setSelected(null);}
   const selectedItem=items.find(item=>item.id===selected);
   return <section aria-label="Text and image editor" className="visual-editor">
-    <p>Edit supported existing text or add text, images, shapes, highlights, strike-through, links and comments. Markup is drawn into the page. Text editing is for document revisions. Use a dedicated redaction tool for sensitive information. Editing invalidates digital signatures.</p>
-    <p className="inline-help">Up to 50 overlays. Text supports standard Helvetica, Times and Courier fonts, one line up to 200 characters. Use automatic fitting or choose 6–144 pt. Western European characters only. Images retain their proportions inside the box. Coordinates are percentages from the visible page’s top-left. Preview shows the actual exported result.</p>
+    <p>Edit supported existing text or add text, images, shapes, highlights, strike-through, links, comments and fillable form fields. Markup is drawn into the page. Text editing is for document revisions. Use a dedicated redaction tool for sensitive information. Editing invalidates digital signatures.</p>
+    <p className="inline-help">Up to 50 editor objects. Text supports standard Helvetica, Times and Courier fonts, one line up to 200 characters. Use automatic fitting or choose 6–144 pt. Western European characters only. Images retain their proportions inside the box. Coordinates are percentages from the visible page’s top-left. Preview shows the actual exported result.</p>
     {error&&<p role="alert">{error}</p>}
     {textMessage&&<p role="status">{textMessage}</p>}
     <button type="button" disabled={!count||busy} aria-pressed={textMode} onClick={()=>void toggleTextMode()}>Edit existing text</button>
@@ -134,6 +162,15 @@ export default function PdfEditor({file}: {file: File}) {
     <div className="option-row">{(['rectangle','ellipse','highlight','strike'] as const).map(kind=><button key={kind} type="button" disabled={!count||busy||items.length>=50} onClick={()=>addMarkup(kind)}>Add {kind==='strike'?'strike-through':kind}</button>)}</div>
     <div className="option-row"><button type="button" disabled={!count||busy||items.length>=50} onClick={()=>change([...items,{...base(),kind:'web-link',url:''}])}>Add web link</button><button type="button" disabled={!count||busy||items.length>=50} onClick={()=>change([...items,{...base(),kind:'page-link',destination:1}])}>Add page link</button></div>
     <div className="option-row"><button type="button" disabled={!count||busy||items.length>=50} onClick={()=>change([...items,{...base(),kind:'comment',text:'',author:''}])}>Add comment</button></div>
+    <div className="option-row">
+      <label>Form field type <select value={newFieldType} disabled={!count || busy || items.length >= 50}
+        onChange={event => setNewFieldType(event.target.value as EditorFormFieldType)}>
+        {Object.entries(editorFormFieldLabels).map(([type, label]) => <option key={type} value={type}>{label}</option>)}
+      </select></label>
+      <button type="button" disabled={!count || busy || items.length >= 50} onClick={addFormField}>Add form field</button>
+    </div>
+    {items.some(item => item.kind === 'form-field') &&
+      <p className="inline-help">Name and position the new fields. Enter initial values or choices below. You can fill the exported fields in a PDF viewer.</p>}
     <p className="inline-help">Comments are editable sticky notes in supporting PDF viewers. Enter up to 2000 characters and an optional author. The 22 pt note icon must fit inside the page. The canvas preview does not display comment icons or text; open the download in a PDF viewer to review them. Existing comments are preserved; use Edit PDF comments to change supported standalone notes.</p>
     <p className="inline-help">Links use a blue outlined area in the exported PDF. Use HTTP/HTTPS URLs or a destination page. Preview shows placement; open the download in a PDF viewer to follow links. Existing links are preserved; use Edit PDF links to change their supported destinations. These controls change only links added in this session.</p>
     <p className="inline-help">Highlights use translucent color; strike-through runs through the center of its box. Shapes are outlines. Position and size them with the fields below, then preview. Existing text remains selectable.</p>
@@ -144,18 +181,20 @@ export default function PdfEditor({file}: {file: File}) {
         onDelete={id=>{change(items.filter(item=>item.id!==id));setSelected(null);}}/>
       {textMode && runs && <ExistingTextControls runs={runs} page={currentPage} changes={text} busy={busy}
         selected={runs.find(run=>run.id===selectedText && run.page===currentPage)} onSelect={selectText} onApply={(changes,message)=>void applyText(changes,message)}/>}
-      <div className="option-row"><span>{items.length} of 50 objects</span><button type="button" disabled={busy||!selectedItem||items.length>=50} onClick={()=>{if(selectedItem){const copy={...selectedItem,id:++sequence.current};change([...items,copy]);setSelected(copy.id);}}}>Duplicate selected object</button><button type="button" disabled={busy||!selectedItem} onClick={()=>{change(items.filter(item=>item.id!==selected));setSelected(null);}}>Delete selected object</button></div>
+      <div className="option-row"><span>{items.length} of 50 objects</span><button type="button" disabled={busy||!selectedItem||items.length>=50} onClick={duplicateSelected}>Duplicate selected object</button><button type="button" disabled={busy||!selectedItem} onClick={()=>{change(items.filter(item=>item.id!==selected));setSelected(null);}}>Delete selected object</button></div>
     </>}
-    {items.map((item,index)=><fieldset key={item.id} disabled={busy} className={selected===item.id?"editor-item is-selected":"editor-item"}><legend>{({text:'Text',image:'Image',rectangle:'Rectangle',ellipse:'Ellipse',highlight:'Highlight',strike:'Strike-through','web-link':'Web link','page-link':'Page link',comment:'Comment'})[item.kind]} overlay {index+1}</legend>
+    {items.map((item,index)=><fieldset key={item.id} disabled={busy} className={selected===item.id?"editor-item is-selected":"editor-item"}><legend>{item.kind === 'form-field' ? `${editorFormFieldLabels[item.fieldType]} field ${index + 1}`
+        : `${({text:'Text',image:'Image',rectangle:'Rectangle',ellipse:'Ellipse',highlight:'Highlight',strike:'Strike-through','web-link':'Web link','page-link':'Page link',comment:'Comment'})[item.kind]} overlay ${index + 1}`}</legend>
       <button type="button" aria-pressed={selected===item.id} onClick={()=>{setSelected(item.id);if(item.page>=1&&item.page<=count)setCurrentPage(item.page);}}>Select object {index+1} on page</button>
+      {item.kind === 'form-field' && <EditorFormControls field={item} onChange={values => update(item.id, values)}/>}
       {item.kind==='comment'&&<><label>Comment<textarea aria-label={`Overlay ${index+1} comment`} maxLength={2000} rows={4} value={item.text} onChange={e=>update(item.id,{text:e.target.value})}/></label><label>Author (optional)<input aria-label={`Overlay ${index+1} author`} maxLength={100} value={item.author} onChange={e=>update(item.id,{author:e.target.value})}/></label></>}
       {item.kind==='text'&&<label>Text<input aria-label={`Overlay ${index+1} text`} maxLength={200} value={item.text} onChange={e=>update(item.id,{text:e.target.value})}/></label>}
       {item.kind==='text'&&<><label>Font family<select aria-label={`Overlay ${index+1} font family`} value={item.fontFamily??'Helvetica'} onChange={e=>update(item.id,{fontFamily:e.target.value as 'Helvetica'|'Times'|'Courier'})}>{['Helvetica','Times','Courier'].map(f=><option key={f}>{f}</option>)}</select></label><label><input type="checkbox" aria-label={`Overlay ${index+1} bold`} checked={item.bold??false} onChange={e=>update(item.id,{bold:e.target.checked})}/>Bold</label><label><input type="checkbox" aria-label={`Overlay ${index+1} italic`} checked={item.italic??false} onChange={e=>update(item.id,{italic:e.target.checked})}/>Italic</label><label>Font size (pt, blank to fit)<input type="number" aria-label={`Overlay ${index+1} font size`} min={6} max={144} value={item.fontSize??''} onChange={e=>update(item.id,{fontSize:e.target.value===''?undefined:Number(e.target.value)})}/></label><label>Text color<input type="color" aria-label={`Overlay ${index+1} text color`} value={item.textColor??'#000000'} onChange={e=>update(item.id,{textColor:e.target.value})}/></label></>}
       {item.kind==='web-link'&&<label>Destination URL<input aria-label={`Overlay ${index+1} URL`} type="url" maxLength={2048} placeholder="https://example.com" value={item.url} onChange={e=>update(item.id,{url:e.target.value})}/></label>}
       {item.kind==='page-link'&&<label>Destination page<input aria-label={`Overlay ${index+1} destination`} type="number" min={1} max={count} value={item.destination} onChange={e=>update(item.id,{destination:Number(e.target.value)})}/></label>}
       {'color' in item&&<><label>Color<input aria-label={`Overlay ${index+1} color`} type="color" value={item.color} onChange={e=>update(item.id,{color:e.target.value})}/></label><label>Opacity<input aria-label={`Overlay ${index+1} opacity`} type="number" min={0.05} max={1} step={0.05} value={item.opacity} onChange={e=>update(item.id,{opacity:Number(e.target.value)})}/></label>{item.kind!=='highlight'&&<label>Line thickness (pt)<input aria-label={`Overlay ${index+1} thickness`} type="number" min={0.5} max={12} step={0.5} value={item.thickness} onChange={e=>update(item.id,{thickness:Number(e.target.value)})}/></label>}</>}
-      {(['page','x','y','width','height'] as const).filter(key=>item.kind!=='comment'||(key!=='width'&&key!=='height')).map(key=><label key={key}>{({page:'Page',x:'Left (%)',y:'Top (%)',width:'Width (%)',height:'Height (%)'})[key]}<input aria-label={`Overlay ${index+1} ${key}`} type="number" min={key==='page'?1:key==='width'||key==='height'?0.1:0} max={key==='page'?count:100} step={key==='page'?1:0.1} value={item[key]} onChange={e=>update(item.id,{[key]:Number(e.target.value)})}/></label>)}
-      <button type="button" onClick={()=>change(items.filter(entry=>entry.id!==item.id))}>Remove overlay {index+1}</button>
+      {(['page','x','y','width','height'] as const).filter(key=>item.kind!=='comment'||(key!=='width'&&key!=='height')).map(key=><label key={key}>{({page:'Page',x:'Left (%)',y:'Top (%)',width:'Width (%)',height:'Height (%)'})[key]}<input aria-label={`${item.kind === 'form-field' ? 'Field' : 'Overlay'} ${index+1} ${key}`} type="number" min={key==='page'?1:key==='width'||key==='height'?0.1:0} max={key==='page'?count:100} step={key==='page'?1:0.1} value={item[key]} onChange={e=>update(item.id,{[key]:Number(e.target.value)})}/></label>)}
+      <button type="button" onClick={()=>change(items.filter(entry=>entry.id!==item.id))}>{item.kind === 'form-field' ? 'Remove field' : 'Remove overlay'} {index+1}</button>
     </fieldset>)}
     <p className="inline-help">Processing stays on this device. Undo and redo retain the last 20 changes until you clear files or switch tools. Later overlays are drawn on top of earlier ones.</p>
     <button className="primary-button" disabled={busy||!count||(!items.length&&!Object.keys(text).length)} onClick={save}>{busy?'Preparing preview…':'Preview edited PDF'}</button>

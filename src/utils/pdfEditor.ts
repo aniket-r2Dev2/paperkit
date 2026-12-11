@@ -1,9 +1,10 @@
 import { PDFDocument, StandardFonts, degrees, rgb, BlendMode, PDFString, PDFHexString, PDFName, type PDFPage } from 'pdf-lib';
+import { addEditorFormField, type EditorFormField } from './editorFormFields';
 import { validatePageCount, validateOutputSize } from './resourceLimits';
 export type MarkupKind = 'rectangle' | 'ellipse' | 'highlight' | 'strike';
 export type MarkupStyle = { kind: MarkupKind; color: string; opacity: number; thickness: number };
 export type EditorItem = { id: number; page: number; x: number; y: number; width: number; height: number } & (
-  { kind: 'text'; text: string; fontFamily?: 'Helvetica' | 'Times' | 'Courier'; bold?: boolean; italic?: boolean; fontSize?: number; textColor?: string } | { kind: 'image'; bytes: Uint8Array; format: 'png' | 'jpg' } | MarkupStyle | { kind: 'web-link'; url: string } | { kind: 'page-link'; destination: number } | { kind: 'comment'; text: string; author: string }
+  { kind: 'text'; text: string; fontFamily?: 'Helvetica' | 'Times' | 'Courier'; bold?: boolean; italic?: boolean; fontSize?: number; textColor?: string } | { kind: 'image'; bytes: Uint8Array; format: 'png' | 'jpg' } | MarkupStyle | { kind: 'web-link'; url: string } | { kind: 'page-link'; destination: number } | { kind: 'comment'; text: string; author: string } | EditorFormField
 );
 export function validateLinkUrl(value: string): string {
   if(value.length>2048||/[\u0000-\u0020\u007f]/.test(value))throw new Error('Enter an HTTP or HTTPS URL without spaces, control characters or credentials (up to 2048 characters).');
@@ -38,15 +39,30 @@ export function commentPlacement(page: PDFPage, item: EditorItem) {
   return placement(page,{...item,width:2200/visible.width,height:2200/visible.height});
 }
 export async function editPdf(source: Uint8Array, items: EditorItem[], active:()=>void=()=>{}) {
-  if(!items.length||items.length>50)throw new Error('Add between 1 and 50 overlays.');
+  if(!items.length||items.length>50)throw new Error('Add between 1 and 50 editor objects.');
   const pdf=await PDFDocument.load(source,{updateMetadata:false});active();
   const count=pdf.getPageCount();const limit=validatePageCount(count);if(limit)throw new Error(limit);
+
+  const addedFields = items.filter(item => item.kind === 'form-field').length;
+  if (addedFields && pdf.catalog.getAcroForm()?.dict.has(PDFName.of('XFA'))) {
+    throw new Error('XFA forms are unsupported. Choose a standard PDF.');
+  }
+  const form = addedFields ? pdf.getForm() : undefined;
+  const existingFields = form?.getFields() ?? [];
+  if (existingFields.length + addedFields > 200) throw new Error('The resulting PDF can contain up to 200 form fields.');
+  // New field names are flat. Reserve roots of nested existing fields as well.
+  const names = new Set(existingFields.map(field => field.getName().split('.')[0]));
+  const formFont = form && await pdf.embedFont(StandardFonts.Helvetica);
+  const fieldChecks: { page: number; verify: ReturnType<typeof addEditorFormField> }[] = [];
 
   for(const item of items){
     active();
     if(!Number.isInteger(item.page)||item.page<1||item.page>count)throw new Error(`Choose a page from 1 to ${count}.`);
     const page=pdf.getPage(item.page-1),box=item.kind==='comment'?commentPlacement(page,item):placement(page,item);
-    if(item.kind==='comment'){
+    if(item.kind==='form-field'){
+      if (!form || !formFont) throw new Error('Could not initialize form authoring.');
+      fieldChecks.push({ page: item.page, verify: addEditorFormField(form, page, box, item, formFont, names) });
+    }else if(item.kind==='comment'){
       if(!item.text.trim()||item.text.length>2000||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(item.text))throw new Error('Enter a comment of 1–2000 characters without control characters.');
       if(item.author.length>100||/[\u0000-\u001f\u007f]/.test(item.author))throw new Error('Author must be one line of up to 100 characters.');
       // Real Text annotations remain editable in supporting PDF viewers. No page
@@ -113,9 +129,17 @@ export async function editPdf(source: Uint8Array, items: EditorItem[], active:()
       }
     }
   }
-  const bytes=await pdf.save();active();
+  const bytes=await pdf.save({ updateFieldAppearances: !form });active();
   const sizeError=validateOutputSize(bytes.byteLength);if(sizeError)throw new Error(sizeError);
   const verified=await PDFDocument.load(bytes,{updateMetadata:false});active();
   if(verified.getPageCount()!==count)throw new Error('Output verification failed.');
+  if (form) {
+    const outputForm = verified.getForm();
+    if (outputForm.getFields().length !== existingFields.length + addedFields) throw new Error('Form export verification found a changed field count.');
+    for (const { page, verify } of fieldChecks) {
+      active();
+      verify(outputForm, verified.getPage(page - 1));
+    }
+  }
   return bytes;
 }

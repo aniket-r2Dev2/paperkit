@@ -68,7 +68,8 @@ Priorities are provisional and may be reshuffled after validating libraries and 
 - [x] Edit supported existing text and find/replace it across pages, with shared undo/redo and independently verified selectable output
 - [ ] Expand existing-text support to embedded and subset fonts, original-text formatting, wider replacements, complex layouts, links in search and matches spanning text runs
 - [ ] Replace or remove existing images and add stamps
-- [ ] Match the editor’s remaining form tools: field creation, detection, dropdowns, signature boxes and tab order
+- [x] Create text, multiline text, checkbox, dropdown and radio fields with initial values, required flags and verified fillable export
+- [ ] Detect form fields, edit pre-existing field definitions, add signature boxes and configure tab order
 - [ ] Add blank documents and page insertion, attachment management, and opt-in cloud import/export and fill-and-sign sharing
 
 ## Milestone 3 — Editing, scans and advanced organization (P2)
