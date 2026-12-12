@@ -8,7 +8,8 @@ import ExistingImageControls from './ExistingImageControls';
 import { readExistingImages, replaceExistingImages, type ExistingImage, type ExistingImageChanges } from '../utils/pdfExistingImages';
 import ExistingTextControls from './ExistingTextControls';
 import { readExistingText, replaceExistingText, type ExistingTextChanges, type ExistingTextRun } from '../utils/pdfExistingText';
-import { editPdf, type EditorItem, type MarkupKind } from '../utils/pdfEditor';
+import { editPdf, type EditorItem } from '../utils/pdfEditor';
+import { markupLabels, strokeDirections, type FreehandStroke, type MarkupKind, type StrokeDirection } from '../utils/editorMarkup';
 import { validateFileSignatures } from '../utils/fileValidation';
 import { RESOURCE_LIMITS, validatePageCount } from '../utils/resourceLimits';
 
@@ -21,7 +22,7 @@ export default function PdfEditor({file}: {file: File}) {
   const [history,setHistory]=useState<EditSession[]>([]);
   const [future,setFuture]=useState<EditSession[]>([]);
   const [runs, setRuns] = useState<ExistingTextRun[] | null>(null);
-  const [mode, setMode] = useState<'objects' | 'text' | 'images'>('objects');
+  const [mode, setMode] = useState<'objects' | 'text' | 'images' | 'freehand'>('objects');
   const [sourceImages, setSourceImages] = useState<ExistingImage[] | null>(null);
   const [selectedImage, setSelectedImage] = useState<string>();
   const [selectedText, setSelectedText] = useState<string>();
@@ -127,7 +128,23 @@ export default function PdfEditor({file}: {file: File}) {
     ? verifiedText.current.bytes : undefined;
   function update(id:number, values:Partial<EditorItem>){change(items.map(item=>item.id===id?{...item,...values} as EditorItem:item));}
   function base(){return {id:++sequence.current,page:currentPage,x:10,y:10,width:40,height:10};}
-  function addMarkup(kind:MarkupKind){change([...items,{...base(),kind,height:kind==='strike'?5:20,color:kind==='highlight'?'#ffff00':'#e02020',opacity:kind==='highlight'?0.35:1,thickness:2}]);}
+  function addMarkup(kind: Exclude<MarkupKind, 'freehand'>) {
+    const position = base();
+    if (kind === 'whiteout') {
+      change([...items, { ...position, kind }]);
+    } else {
+      const height = ['strike', 'underline', 'line', 'arrow'].includes(kind) ? 5 : 20;
+      change([...items, { ...position, kind, height, color: kind === 'highlight' ? '#ffff00' : '#e02020', opacity: kind === 'highlight' ? 0.35 : 1, thickness: 2 }]);
+    }
+    setMode('objects');
+    setSelected(position.id);
+  }
+  function addFreehand(stroke: FreehandStroke) {
+    const position = base();
+    change([...items, { ...position, ...stroke, kind: 'freehand', color: '#1956b5', opacity: 1, thickness: 2 }]);
+    setMode('objects');
+    setSelected(position.id);
+  }
   function addFormField() {
     const position = base();
     const fieldType = newFieldType;
@@ -195,7 +212,12 @@ export default function PdfEditor({file}: {file: File}) {
       <button type="button" disabled={!count || busy} aria-pressed={mode === 'images'} onClick={() => void toggleImageMode()}>Edit existing images</button>
     </div>
     <div className="option-row"><button type="button" disabled={!count||busy||items.length>=50} onClick={()=>change([...items,{...base(),kind:'text',text:'New text'}])}>Add text</button><label>Add image PNG or JPEG<input type="file" accept="image/png,image/jpeg" disabled={!count||busy||items.length>=50} onChange={e=>{void upload(e.target.files?.[0]);e.target.value='';}}/></label><button type="button" disabled={busy||!history.length} onClick={undo}>Undo last change</button><button type="button" disabled={busy||!future.length} onClick={redo}>Redo last change</button></div>
-    <div className="option-row">{(['rectangle','ellipse','highlight','strike'] as const).map(kind=><button key={kind} type="button" disabled={!count||busy||items.length>=50} onClick={()=>addMarkup(kind)}>Add {kind==='strike'?'strike-through':kind}</button>)}</div>
+    <div className="option-row">
+      {(['rectangle', 'ellipse', 'highlight', 'strike', 'underline', 'line', 'arrow', 'whiteout'] as const).map(kind =>
+        <button key={kind} type="button" disabled={!count || busy || items.length >= 50} onClick={() => addMarkup(kind)}>Add {markupLabels[kind].toLowerCase()}</button>)}
+      <button type="button" disabled={!count || busy || items.length >= 50} aria-pressed={mode === 'freehand'}
+        onClick={() => setMode(mode === 'freehand' ? 'objects' : 'freehand')}>Draw freehand</button>
+    </div>
     <div className="option-row"><button type="button" disabled={!count||busy||items.length>=50} onClick={()=>change([...items,{...base(),kind:'web-link',url:''}])}>Add web link</button><button type="button" disabled={!count||busy||items.length>=50} onClick={()=>change([...items,{...base(),kind:'page-link',destination:1}])}>Add page link</button></div>
     <div className="option-row"><button type="button" disabled={!count||busy||items.length>=50} onClick={()=>change([...items,{...base(),kind:'comment',text:'',author:''}])}>Add comment</button></div>
     <div className="option-row">
@@ -209,10 +231,10 @@ export default function PdfEditor({file}: {file: File}) {
       <p className="inline-help">Name and position the new fields. Enter initial values or choices below. You can fill the exported fields in a PDF viewer.</p>}
     <p className="inline-help">Comments are editable sticky notes in supporting PDF viewers. Enter up to 2000 characters and an optional author. The 22 pt note icon must fit inside the page. The canvas preview does not display comment icons or text; open the download in a PDF viewer to review them. Existing comments are preserved; use Edit PDF comments to change supported standalone notes.</p>
     <p className="inline-help">Links use a blue outlined area in the exported PDF. Use HTTP/HTTPS URLs or a destination page. Preview shows placement; open the download in a PDF viewer to follow links. Existing links are preserved; use Edit PDF links to change their supported destinations. These controls change only links added in this session.</p>
-    <p className="inline-help">Highlights use translucent color; strike-through runs through the center of its box. Shapes are outlines. Position and size them with the fields below, then preview. Existing text remains selectable.</p>
+    <p className="inline-help">Highlights use translucent color; strike-through runs through the center of its box. Underlines run along the bottom of their box. Position and size markup on the page or use the fields below.</p>
     {count>0&&<>
       <div className="editor-document-bar"><strong title={file.name}>{file.name}</strong><div className="option-row"><button type="button" disabled={currentPage<=1} onClick={()=>setCurrentPage(p=>p-1)}>Previous editing page</button><label>Editing page<select aria-label="Editing page" value={currentPage} onChange={e=>{setCurrentPage(Number(e.target.value));setSelected(null);}}>{Array.from({length:count},(_,i)=><option key={i+1} value={i+1}>{i+1} of {count}</option>)}</select></label><button type="button" disabled={currentPage>=count} onClick={()=>setCurrentPage(p=>p+1)}>Next editing page</button></div></div>
-      <EditorCanvas file={file} items={items} page={currentPage} selected={selected} disabled={busy} onSelect={setSelected} onChange={update}
+      <EditorCanvas drawFreehand={mode === 'freehand'} onDrawFreehand={addFreehand} onCancelFreehand={() => setMode('objects')} file={file} items={items} page={currentPage} selected={selected} disabled={busy} onSelect={setSelected} onChange={update}
         text={text} textBytes={textBytes} textRuns={mode === 'text' ? runs : null} selectedText={selectedText} onSelectText={selectText}
         imageChanges={images} sourceImages={mode === 'images' ? sourceImages : null} selectedImage={selectedImage} onSelectImage={setSelectedImage}
         onDelete={id=>{change(items.filter(item=>item.id!==id));setSelected(null);}}/>
@@ -224,7 +246,7 @@ export default function PdfEditor({file}: {file: File}) {
       <div className="option-row"><span>{items.length} of 50 objects</span><button type="button" disabled={busy||!selectedItem||items.length>=50} onClick={duplicateSelected}>Duplicate selected object</button><button type="button" disabled={busy||!selectedItem} onClick={()=>{change(items.filter(item=>item.id!==selected));setSelected(null);}}>Delete selected object</button></div>
     </>}
     {items.map((item,index)=><fieldset key={item.id} disabled={busy} className={selected===item.id?"editor-item is-selected":"editor-item"}><legend>{item.kind === 'form-field' ? `${editorFormFieldLabels[item.fieldType]} field ${index + 1}`
-        : `${({text:'Text',image:'Image',rectangle:'Rectangle',ellipse:'Ellipse',highlight:'Highlight',strike:'Strike-through','web-link':'Web link','page-link':'Page link',comment:'Comment'})[item.kind]} overlay ${index + 1}`}</legend>
+        : `${({text:'Text',image:'Image',...markupLabels,'web-link':'Web link','page-link':'Page link',comment:'Comment'})[item.kind]} overlay ${index + 1}`}</legend>
       <button type="button" aria-pressed={selected===item.id} onClick={()=>{setSelected(item.id);if(item.page>=1&&item.page<=count)setCurrentPage(item.page);}}>Select object {index+1} on page</button>
       {item.kind === 'form-field' && <EditorFormControls field={item} onChange={values => update(item.id, values)}/>}
       {item.kind==='comment'&&<><label>Comment<textarea aria-label={`Overlay ${index+1} comment`} maxLength={2000} rows={4} value={item.text} onChange={e=>update(item.id,{text:e.target.value})}/></label><label>Author (optional)<input aria-label={`Overlay ${index+1} author`} maxLength={100} value={item.author} onChange={e=>update(item.id,{author:e.target.value})}/></label></>}
@@ -233,6 +255,17 @@ export default function PdfEditor({file}: {file: File}) {
       {item.kind==='web-link'&&<label>Destination URL<input aria-label={`Overlay ${index+1} URL`} type="url" maxLength={2048} placeholder="https://example.com" value={item.url} onChange={e=>update(item.id,{url:e.target.value})}/></label>}
       {item.kind==='page-link'&&<label>Destination page<input aria-label={`Overlay ${index+1} destination`} type="number" min={1} max={count} value={item.destination} onChange={e=>update(item.id,{destination:Number(e.target.value)})}/></label>}
       {'color' in item&&<><label>Color<input aria-label={`Overlay ${index+1} color`} type="color" value={item.color} onChange={e=>update(item.id,{color:e.target.value})}/></label><label>Opacity<input aria-label={`Overlay ${index+1} opacity`} type="number" min={0.05} max={1} step={0.05} value={item.opacity} onChange={e=>update(item.id,{opacity:Number(e.target.value)})}/></label>{item.kind!=='highlight'&&<label>Line thickness (pt)<input aria-label={`Overlay ${index+1} thickness`} type="number" min={0.5} max={12} step={0.5} value={item.thickness} onChange={e=>update(item.id,{thickness:Number(e.target.value)})}/></label>}</>}
+      {item.kind === 'whiteout' && <p className="inline-help">Whiteout covers content visually. The underlying content can still be recovered. Use a dedicated redaction tool for sensitive information.</p>}
+      {(item.kind === 'line' || item.kind === 'arrow') && <label>Direction<select aria-label={`Overlay ${index + 1} direction`}
+        value={item.direction ?? 'right'} onChange={event => update(item.id, { direction: event.target.value as StrokeDirection })}>
+        {Object.entries(strokeDirections).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select></label>}
+      {(item.kind === 'rectangle' || item.kind === 'ellipse') && <>
+        <label><input type="checkbox" aria-label={`Overlay ${index + 1} fill shape`} checked={item.fillColor !== undefined}
+          onChange={event => update(item.id, { fillColor: event.target.checked ? item.color : undefined })}/>Fill shape</label>
+        {item.fillColor !== undefined && <label>Fill color<input type="color" aria-label={`Overlay ${index + 1} fill color`} value={item.fillColor}
+          onChange={event => update(item.id, { fillColor: event.target.value })}/></label>}
+      </>}
       {(['page','x','y','width','height'] as const).filter(key=>item.kind!=='comment'||(key!=='width'&&key!=='height')).map(key=><label key={key}>{({page:'Page',x:'Left (%)',y:'Top (%)',width:'Width (%)',height:'Height (%)'})[key]}<input aria-label={`${item.kind === 'form-field' ? 'Field' : 'Overlay'} ${index+1} ${key}`} type="number" min={key==='page'?1:key==='width'||key==='height'?0.1:0} max={key==='page'?count:100} step={key==='page'?1:0.1} value={item[key]} onChange={e=>update(item.id,{[key]:Number(e.target.value)})}/></label>)}
       <button type="button" onClick={()=>change(items.filter(entry=>entry.id!==item.id))}>{item.kind === 'form-field' ? 'Remove field' : 'Remove overlay'} {index+1}</button>
     </fieldset>)}

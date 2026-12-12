@@ -1,8 +1,8 @@
-import { PDFDocument, StandardFonts, degrees, rgb, BlendMode, PDFString, PDFHexString, PDFName, type PDFPage } from 'pdf-lib';
+import { PDFDocument, StandardFonts, degrees, rgb, PDFString, PDFHexString, PDFName, type PDFPage } from 'pdf-lib';
 import { addEditorFormField, type EditorFormField } from './editorFormFields';
 import { validatePageCount, validateOutputSize } from './resourceLimits';
-export type MarkupKind = 'rectangle' | 'ellipse' | 'highlight' | 'strike';
-export type MarkupStyle = { kind: MarkupKind; color: string; opacity: number; thickness: number };
+import { drawEditorMarkup, type MarkupStyle } from './editorMarkup';
+export type { MarkupKind, MarkupStyle } from './editorMarkup';
 export type EditorItem = { id: number; page: number; x: number; y: number; width: number; height: number } & (
   { kind: 'text'; text: string; fontFamily?: 'Helvetica' | 'Times' | 'Courier'; bold?: boolean; italic?: boolean; fontSize?: number; textColor?: string } | { kind: 'image'; bytes: Uint8Array; format: 'png' | 'jpg' } | MarkupStyle | { kind: 'web-link'; url: string } | { kind: 'page-link'; destination: number } | { kind: 'comment'; text: string; author: string } | EditorFormField
 );
@@ -114,19 +114,7 @@ export async function editPdf(source: Uint8Array, items: EditorItem[], active:()
       const stroke=Math.min(1,box.width/4,box.height/4),inset=stroke/2;
       page.drawRectangle({x:box.x+inset*Math.cos(radians)-inset*Math.sin(radians),y:box.y+inset*Math.sin(radians)+inset*Math.cos(radians),width:box.width-stroke,height:box.height-stroke,rotate:box.rotate,borderColor:rgb(0.04,0.4,0.76),borderWidth:stroke});
     }else{
-      if(!/^#[0-9a-f]{6}$/i.test(item.color)||!Number.isFinite(item.opacity)||item.opacity<0.05||item.opacity>1||!Number.isFinite(item.thickness)||item.thickness<0.5||item.thickness>12)throw new Error('Choose a valid color, opacity from 0.05 to 1, and line thickness from 0.5 to 12 pt.');
-      const color=rgb(parseInt(item.color.slice(1,3),16)/255,parseInt(item.color.slice(3,5),16)/255,parseInt(item.color.slice(5,7),16)/255);
-      const radians=box.rotate.angle*Math.PI/180;
-      const point=(x:number,y:number)=>({x:box.x+x*Math.cos(radians)-y*Math.sin(radians),y:box.y+x*Math.sin(radians)+y*Math.cos(radians)});
-      if(item.kind==='highlight'){
-        page.drawRectangle({...box,color,opacity:item.opacity,borderWidth:0,blendMode:BlendMode.Multiply});
-      }else{
-        if(item.thickness>=Math.min(box.width,box.height))throw new Error('Enlarge the markup box or reduce line thickness.');
-        const inset=item.thickness/2;
-        if(item.kind==='strike')page.drawLine({start:point(inset,box.height/2),end:point(box.width-inset,box.height/2),thickness:item.thickness,color,opacity:item.opacity});
-        else if(item.kind==='rectangle')page.drawRectangle({...point(inset,inset),width:box.width-item.thickness,height:box.height-item.thickness,rotate:box.rotate,borderColor:color,borderWidth:item.thickness,borderOpacity:item.opacity});
-        else page.drawEllipse({...point(box.width/2,box.height/2),xScale:(box.width-item.thickness)/2,yScale:(box.height-item.thickness)/2,rotate:box.rotate,borderColor:color,borderWidth:item.thickness,borderOpacity:item.opacity});
-      }
+      drawEditorMarkup(page, box, item);
     }
   }
   const bytes=await pdf.save({ updateFieldAppearances: !form });active();

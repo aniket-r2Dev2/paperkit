@@ -1,7 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import {PDFDocument,degrees} from 'pdf-lib';
-import {editPdf,type EditorItem,type MarkupKind} from './pdfEditor';
-const kinds:MarkupKind[]=['rectangle','ellipse','highlight','strike'];
+import {editPdf,type EditorItem} from './pdfEditor';
+const kinds=['rectangle','ellipse','highlight','strike'] as const;
 const base={id:1,page:1,x:10,y:10,width:40,height:20,color:'#ff0000',opacity:0.5,thickness:2};
 async function fixture(rotation=0){const pdf=await PDFDocument.create();pdf.setTitle('Markup original');const page=pdf.addPage([400,600]);page.setCropBox(20,30,300,500);page.setRotation(degrees(rotation));page.drawText('Keep this text');return pdf;}
 describe('PDF markup export',()=>{

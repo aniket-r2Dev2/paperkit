@@ -63,7 +63,9 @@ Priorities are provisional and may be reshuffled after validating libraries and 
 - [x] Document feature comparison, workspace design and staged delivery in [editor design](docs/PDF_EDITOR_DESIGN.md)
 - [x] Visual session-object selection, drag/resize, page navigation, duplicate/delete and undo/redo
 - [x] Standard font families, bold/italic, explicit size and text color for added text
-- [ ] Multiline and rich text overlays, Unicode fonts, whiteout, freehand and additional shapes
+- [ ] Multiline and rich text overlays and Unicode fonts
+- [x] Opaque whiteout, freehand drawing, underline, directional lines and arrows, and filled shapes
+- [ ] Anchor highlights and underlines to selected PDF text
 - [ ] Unified forms, signatures, existing links and comments on one document session, including email/phone links and repeat placement
 - [x] Edit supported existing text and find/replace it across pages, with shared undo/redo and independently verified selectable output
 - [ ] Expand existing-text support to embedded and subset fonts, original-text formatting, wider replacements, complex layouts, links in search and matches spanning text runs

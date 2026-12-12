@@ -4,11 +4,16 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { editPdf, type EditorItem } from '../utils/pdfEditor';
 import { replaceExistingText, type ExistingTextChanges, type ExistingTextRun } from '../utils/pdfExistingText';
 import { replaceExistingImages, type ExistingImage, type ExistingImageChanges } from '../utils/pdfExistingImages';
+import FreehandLayer from './FreehandLayer';
+import type { FreehandStroke } from '../utils/editorMarkup';
 import { transformEditorBox, type EditorBox } from '../utils/editorGeometry';
 import { RESOURCE_LIMITS } from '../utils/resourceLimits';
 GlobalWorkerOptions.workerSrc = workerUrl;
 
 type Props = {
+  drawFreehand: boolean;
+  onDrawFreehand: (stroke: FreehandStroke) => void;
+  onCancelFreehand: () => void;
   imageChanges: ExistingImageChanges;
   sourceImages: ExistingImage[] | null;
   selectedImage?: string;
@@ -16,7 +21,7 @@ type Props = {
   text: ExistingTextChanges; textBytes?: Uint8Array; textRuns: ExistingTextRun[] | null; selectedText?: string; onSelectText: (run: ExistingTextRun) => void; file: File; items: EditorItem[]; page: number; selected: number | null; disabled: boolean; onSelect: (id: number) => void; onChange: (id: number, box: EditorBox) => void; onDelete: (id: number) => void };
 type Gesture = { id: number; pointer: number; x: number; y: number; width: number; height: number; box: EditorBox; resize: boolean };
 
-export default function EditorCanvas({ file, items, page, selected, disabled, onSelect, onChange, onDelete, text, textBytes, textRuns, selectedText, onSelectText, imageChanges, sourceImages, selectedImage, onSelectImage }: Props) {
+export default function EditorCanvas({ file, items, page, selected, disabled, onSelect, onChange, onDelete, text, textBytes, textRuns, selectedText, onSelectText, imageChanges, sourceImages, selectedImage, onSelectImage, drawFreehand, onDrawFreehand, onCancelFreehand }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
@@ -93,6 +98,7 @@ export default function EditorCanvas({ file, items, page, selected, disabled, on
     <p aria-live="polite">{message}</p>
     <div className="editor-sheet" ref={sheet} hidden={!ready}>
       <canvas ref={canvas} role="img" aria-label={`Editing page ${page}`}/>
+      {ready && drawFreehand && !disabled && <FreehandLayer key={page} onFinish={onDrawFreehand} onCancel={onCancelFreehand}/>}
       {ready && textRuns?.filter(run => run.page === page).map(run => <button type="button" key={run.id}
         className="editor-text-hit" aria-label={`Edit text: ${text[run.id] ?? run.text}`} disabled={disabled}
         aria-pressed={selectedText === run.id} onClick={() => {
@@ -105,7 +111,7 @@ export default function EditorCanvas({ file, items, page, selected, disabled, on
         style={{ left: `${image.box.x}%`, top: `${image.box.y}%`, width: `${image.box.width}%`, height: `${image.box.height}%` }}>
         <span>{index + 1}</span>
       </button>)}
-      {ready && !textRuns && !sourceImages && items.filter(item => item.page === page).map(item => {
+      {ready && !textRuns && !sourceImages && !drawFreehand && items.filter(item => item.page === page).map(item => {
         const index = items.indexOf(item) + 1;
         const label = item.kind === 'form-field' ? `form field ${index}` : `overlay ${index}`;
         const box = draft?.id === item.id ? draft.box : boxFor(item);
@@ -127,6 +133,6 @@ export default function EditorCanvas({ file, items, page, selected, disabled, on
         </div>;
       })}
     </div>
-    <p className="inline-help">{textRuns ? 'Select an outlined text run to edit it.' : sourceImages ? 'Select an outlined image to edit it.' : 'Select an added object to move it. Drag its corner to resize, or use arrow keys (Shift for larger steps). Delete removes the selected object; Escape cancels a drag. Numeric properties below provide exact placement.'}</p>
+    <p className="inline-help">{textRuns ? 'Select an outlined text run to edit it.' : sourceImages ? 'Select an outlined image to edit it.' : drawFreehand ? 'Drag on the page to draw a stroke. Press Escape to exit freehand drawing.' : 'Select an added object to move it. Drag its corner to resize, or use arrow keys (Shift for larger steps). Delete removes the selected object; Escape cancels a drag. Numeric properties below provide exact placement.'}</p>
   </section>;
 }
