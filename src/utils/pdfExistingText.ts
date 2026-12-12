@@ -1,11 +1,15 @@
 import {
-  decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFObjectParser,
-  PDFRawStream, PDFString, StandardFonts, StandardFontEmbedder, type PDFPage,
+  PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFObjectParser,
+  type PDFRawStream, PDFString, StandardFonts, StandardFontEmbedder, type PDFPage,
 } from 'pdf-lib';
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy, type PDFPageProxy } from 'pdfjs-dist';
 import type { TextItem } from 'pdfjs-dist/types/src/display/api';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { EditorBox } from './editorGeometry';
+import {
+  contentStreams, readStream, rewritePageContent, walkPdfOperators, maxStreamBytes, maxIndexedBytes,
+  type ContentOperand, type ContentPatch,
+} from './pdfContentStreams';
 import { validateOutputSize, validatePageCount } from './resourceLimits';
 
 const name = PDFName.of;
@@ -13,8 +17,6 @@ const fonts = Object.values(StandardFonts).filter(font => font !== StandardFonts
 const encoders = new Map<string, StandardFontEmbedder>();
 const decoder = new TextDecoder('windows-1252');
 const encoder = new TextEncoder();
-const maxStreamBytes = 4 * 1024 * 1024;
-const maxIndexedBytes = 64 * 1024 * 1024;
 const maxRuns = 4000;
 const maxTextItemsPerPage = 12000;
 const maxTextItems = 60000;
@@ -23,12 +25,11 @@ export const maxReplacementLength = 200;
 type CheckActive = () => void;
 export type ExistingTextRun = { id: string; page: number; text: string; box: EditorBox };
 export type ExistingTextChanges = Readonly<Record<string, string>>;
-type Operand = { start: number; end: number; value: string };
-type Candidate = { id: string; page: number; stream: number; operand: Operand; text: string; font: StandardFontEmbedder; array: boolean };
+type Candidate = { id: string; page: number; stream: number; operand: ContentOperand; text: string; font: StandardFontEmbedder; array: boolean };
 type VerifiedRun = ExistingTextRun & { candidate: Candidate; item: TextItem };
 type IndexedPage = { page: PDFPage; streams: PDFRawStream[]; entries: TextItem[]; runs: VerifiedRun[] };
 
-function getFont(page: PDFPage, operand: Operand) {
+function getFont(page: PDFPage, operand: ContentOperand) {
   const resources = page.node.Resources();
   const table = resources?.lookupMaybe(name('Font'), PDFDict);
   const key = PDFObjectParser.forBytes(encoder.encode(operand.value), page.doc.context).parseObject();
@@ -46,79 +47,17 @@ function getFont(page: PDFPage, operand: Operand) {
   return encoders.get(family);
 }
 
-function contentStreams(page: PDFPage) {
-  const contents = page.node.Contents();
-  if (contents instanceof PDFRawStream) return [contents];
-  if (!(contents instanceof PDFArray)) return [];
-  const streams = contents.asArray().map(entry => page.doc.context.lookup(entry));
-  return streams.every(entry => entry instanceof PDFRawStream) ? streams : [];
-}
-
-function readStream(stream: PDFRawStream) {
-  return decodePDFRawStream(stream).getBytes(maxStreamBytes + 1);
-}
-
-// This lexer only identifies operand boundaries. Untouched bytes are copied directly.
-// Inline image data has different tokenization rules, so those streams are skipped.
 function candidatesInStream(page: PDFPage, stream: number, bytes: Uint8Array, active: CheckActive, limit: number) {
-  const source = decoder.decode(bytes);
-  const tokens = /%[^\r\n]*|[\x00\t\n\f\r ]+|<<|>>|\/(?:[^\x00\t\n\f\r ()<>\[\]{}/%])*|[^\x00\t\n\f\r ()<>\[\]{}/%]+|./gsy;
   const results: Candidate[] = [];
-  const operands: Operand[] = [];
-  const nesting: string[] = [];
-  let operandStart = 0;
   let block: Candidate[] | undefined;
   let font: StandardFontEmbedder | undefined;
   let positioned = false;
   let pending: Candidate | undefined;
   let textShow = false;
   let safe = true;
-  let tokenCount = 0;
-  while (tokens.lastIndex < source.length) {
-    if (++tokenCount % 1024 === 0) active();
-    const token = tokens.exec(source)!;
-    const word = token[0];
-    const start = token.index;
-    if (/^[%\x00\t\n\f\r ]/.test(word)) continue;
-    if (word === '(' || word === '<') {
-      let end = tokens.lastIndex;
-      if (word === '<') {
-        end = source.indexOf('>', end) + 1;
-        if (!end || !/^[\da-f\x00\t\n\f\r ]*$/i.test(source.slice(start + 1, end - 1))) return [];
-      } else {
-        let depth = 1;
-        while (end < source.length && depth) {
-          const character = source[end++];
-          if (character === '\\') end++;
-          else if (character === '(') depth++;
-          else if (character === ')') depth--;
-        }
-        if (depth || end > source.length) return [];
-      }
-      tokens.lastIndex = end;
-    }
-    if (word === '[' || word === '<<') {
-      if (!nesting.length) operandStart = start;
-      nesting.push(word === '[' ? ']' : '>>');
-      if (nesting.length > 16) return [];
-      continue;
-    }
-    if (word === ']' || word === '>>') {
-      if (nesting.pop() !== word) return [];
-      if (nesting.length) continue;
-    } else if (nesting.length) {
-      continue;
-    }
-    const end = tokens.lastIndex;
-    if (/^[(/<]/.test(word) || word === ']' || word === '>>' || /^[+-.]?\d|^[+-]?\.\d/.test(word) || /^(true|false|null)$/.test(word)) {
-      const offset = word === ']' || word === '>>' ? operandStart : start;
-      if (operands.length >= 32) return [];
-      operands.push({ start: offset, end, value: source.slice(offset, end) });
-      continue;
-    }
-    if (word === 'BI') return [];
+  const complete = walkPdfOperators(bytes, active, (word, operands) => {
     if (word === 'BT') {
-      if (block) return [];
+      if (block) return false;
       block = [];
       font = pending = undefined;
       safe = true;
@@ -144,12 +83,11 @@ function candidatesInStream(page: PDFPage, stream: number, bytes: Uint8Array, ac
         safe = false;
       }
     }
-    operands.length = 0;
-  }
-  return block || nesting.length ? [] : results;
+  });
+  return block || !complete ? [] : results;
 }
 
-function makeCandidate(page: PDFPage, stream: number, bytes: Uint8Array, operand: Operand, font: StandardFontEmbedder, array: boolean): Candidate | undefined {
+function makeCandidate(page: PDFPage, stream: number, bytes: Uint8Array, operand: ContentOperand, font: StandardFontEmbedder, array: boolean): Candidate | undefined {
   if (operand.end - operand.start > 2048 || !/^[[(<]/.test(operand.value)) return;
   const value = PDFObjectParser.forBytes(bytes.subarray(operand.start, operand.end), page.doc.context).parseObject();
   const string = array && value instanceof PDFArray && value.size() === 1 ? value.get(0) : value;
@@ -306,28 +244,15 @@ export async function replaceExistingText(source: Uint8Array, changes: ExistingT
     if (!edits.length) continue;
     const replacements = new Map(edits.map(run => [run.item, changes[run.id]]));
     expected.push({ page: edits[0].page, entries: entries.map(item => ({ text: replacements.get(item) ?? item.str, transform: item.transform, width: item.width })) });
-    const contents = page.node.Contents();
-    const originalEntries = contents instanceof PDFArray ? contents.asArray() : [page.node.get(name('Contents'))!];
-    const newContents = originalEntries.slice();
-    for (const [index, stream] of streams.entries()) {
-      const streamEdits = edits.filter(run => run.candidate.stream === index);
-      if (!streamEdits.length) continue;
-      const original = new Uint8Array(readStream(stream));
-      const patches = streamEdits.map(run => ({ ...run.candidate.operand, bytes: replacementOperand(run, changes[run.id]) }));
-      const rewritten = new Uint8Array(original.length + patches.reduce((delta, patch) => delta + patch.bytes.length - (patch.end - patch.start), 0));
-      let readAt = 0, writeAt = 0;
-      for (const patch of patches) {
-        rewritten.set(original.subarray(readAt, patch.start), writeAt);
-        writeAt += patch.start - readAt;
-        rewritten.set(patch.bytes, writeAt);
-        writeAt += patch.bytes.length;
-        readAt = patch.end;
-      }
-      rewritten.set(original.subarray(readAt), writeAt);
-      // Replace only this page's stream reference. Other pages may share the original.
-      newContents[index] = pdf.context.register(pdf.context.flateStream(rewritten));
+    const streamPatches = new Map<number, ContentPatch[]>();
+    for (const run of edits) {
+      const { operand, stream } = run.candidate;
+      const patch = { ...operand, bytes: replacementOperand(run, changes[run.id]) };
+      const patches = streamPatches.get(stream);
+      if (patches) patches.push(patch);
+      else streamPatches.set(stream, [patch]);
     }
-    page.node.set(name('Contents'), pdf.context.obj(newContents));
+    rewritePageContent(page, streams, streamPatches);
     for (const run of edits) applied.add(run.id);
   }
   if (applied.size !== keys.length) throw new Error('Some selected text could not be safely matched in the original PDF.');

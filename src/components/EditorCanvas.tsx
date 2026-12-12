@@ -3,14 +3,20 @@ import { getDocument, GlobalWorkerOptions, type RenderTask } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { editPdf, type EditorItem } from '../utils/pdfEditor';
 import { replaceExistingText, type ExistingTextChanges, type ExistingTextRun } from '../utils/pdfExistingText';
+import { replaceExistingImages, type ExistingImage, type ExistingImageChanges } from '../utils/pdfExistingImages';
 import { transformEditorBox, type EditorBox } from '../utils/editorGeometry';
 import { RESOURCE_LIMITS } from '../utils/resourceLimits';
 GlobalWorkerOptions.workerSrc = workerUrl;
 
-type Props = { text: ExistingTextChanges; textBytes?: Uint8Array; textRuns: ExistingTextRun[] | null; selectedText?: string; onSelectText: (run: ExistingTextRun) => void; file: File; items: EditorItem[]; page: number; selected: number | null; disabled: boolean; onSelect: (id: number) => void; onChange: (id: number, box: EditorBox) => void; onDelete: (id: number) => void };
+type Props = {
+  imageChanges: ExistingImageChanges;
+  sourceImages: ExistingImage[] | null;
+  selectedImage?: string;
+  onSelectImage: (id: string) => void;
+  text: ExistingTextChanges; textBytes?: Uint8Array; textRuns: ExistingTextRun[] | null; selectedText?: string; onSelectText: (run: ExistingTextRun) => void; file: File; items: EditorItem[]; page: number; selected: number | null; disabled: boolean; onSelect: (id: number) => void; onChange: (id: number, box: EditorBox) => void; onDelete: (id: number) => void };
 type Gesture = { id: number; pointer: number; x: number; y: number; width: number; height: number; box: EditorBox; resize: boolean };
 
-export default function EditorCanvas({ file, items, page, selected, disabled, onSelect, onChange, onDelete, text, textBytes, textRuns, selectedText, onSelectText }: Props) {
+export default function EditorCanvas({ file, items, page, selected, disabled, onSelect, onChange, onDelete, text, textBytes, textRuns, selectedText, onSelectText, imageChanges, sourceImages, selectedImage, onSelectImage }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
@@ -30,7 +36,10 @@ export default function EditorCanvas({ file, items, page, selected, disabled, on
       try {
         const deadline = Date.now() + RESOURCE_LIMITS.processingTimeoutMs;
         const active = () => { if (stopped || Date.now() > deadline) throw new Error('Preview cancelled or timed out.'); };
-        let data = new Uint8Array(textBytes ?? await replaceExistingText(new Uint8Array(await file.arrayBuffer()), text, active)); active();
+        const base = textBytes ?? await replaceExistingText(new Uint8Array(await file.arrayBuffer()), text, active);
+        active();
+        let data = new Uint8Array(await replaceExistingImages(base, imageChanges, active));
+        active();
         let warning = '';
         if (items.length) {
           try { data = new Uint8Array(await editPdf(data, items, active)); }
@@ -57,7 +66,7 @@ export default function EditorCanvas({ file, items, page, selected, disabled, on
       finally { await task?.destroy().catch(() => {}); }
     }
     return () => { stopped = true; clearTimeout(timer); render?.cancel(); void task?.destroy().catch(() => {}); };
-  }, [file, items, page, text, textBytes]);
+  }, [file, items, page, text, textBytes, imageChanges]);
   function boxFor(item: EditorItem): EditorBox { return item.kind === 'comment' ? { ...item, ...noteSize } : item; }
   function start(event: PointerEvent<HTMLButtonElement>, item: EditorItem, resize = false) {
     if (disabled || !ready || event.button !== 0 || !sheet.current) return;
@@ -90,7 +99,13 @@ export default function EditorCanvas({ file, items, page, selected, disabled, on
           onSelectText(run);
           document.getElementById('existing-text-draft')?.focus();
         }} style={{ left: `${run.box.x}%`, top: `${run.box.y}%`, width: `${run.box.width}%`, height: `${run.box.height}%` }}/>)}
-      {ready && !textRuns && items.filter(item => item.page === page).map(item => {
+      {ready && sourceImages?.filter(image => image.page === page).map((image, index) => <button type="button" key={image.id}
+        className="editor-image-hit" aria-label={`Select existing image ${index + 1}`} disabled={disabled}
+        aria-pressed={selectedImage === image.id} onClick={() => onSelectImage(image.id)}
+        style={{ left: `${image.box.x}%`, top: `${image.box.y}%`, width: `${image.box.width}%`, height: `${image.box.height}%` }}>
+        <span>{index + 1}</span>
+      </button>)}
+      {ready && !textRuns && !sourceImages && items.filter(item => item.page === page).map(item => {
         const index = items.indexOf(item) + 1;
         const label = item.kind === 'form-field' ? `form field ${index}` : `overlay ${index}`;
         const box = draft?.id === item.id ? draft.box : boxFor(item);
@@ -112,6 +127,6 @@ export default function EditorCanvas({ file, items, page, selected, disabled, on
         </div>;
       })}
     </div>
-    <p className="inline-help">{textRuns ? 'Select an outlined text run to edit it.' : 'Select an added object to move it. Drag its corner to resize, or use arrow keys (Shift for larger steps). Delete removes the selected object; Escape cancels a drag. Numeric properties below provide exact placement.'}</p>
+    <p className="inline-help">{textRuns ? 'Select an outlined text run to edit it.' : sourceImages ? 'Select an outlined image to edit it.' : 'Select an added object to move it. Drag its corner to resize, or use arrow keys (Shift for larger steps). Delete removes the selected object; Escape cancels a drag. Numeric properties below provide exact placement.'}</p>
   </section>;
 }

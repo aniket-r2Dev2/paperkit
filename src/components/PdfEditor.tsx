@@ -4,22 +4,26 @@ import PdfPreview from './PdfPreview';
 import EditorCanvas from './EditorCanvas';
 import EditorFormControls from './EditorFormControls';
 import { editorFormFieldLabels, type EditorFormFieldType } from '../utils/editorFormFields';
+import ExistingImageControls from './ExistingImageControls';
+import { readExistingImages, replaceExistingImages, type ExistingImage, type ExistingImageChanges } from '../utils/pdfExistingImages';
 import ExistingTextControls from './ExistingTextControls';
 import { readExistingText, replaceExistingText, type ExistingTextChanges, type ExistingTextRun } from '../utils/pdfExistingText';
 import { editPdf, type EditorItem, type MarkupKind } from '../utils/pdfEditor';
 import { validateFileSignatures } from '../utils/fileValidation';
 import { RESOURCE_LIMITS, validatePageCount } from '../utils/resourceLimits';
 
-type EditSession = { items: EditorItem[]; text: ExistingTextChanges };
-const emptySession: EditSession = { items: [], text: {} };
+type EditSession = { items: EditorItem[]; text: ExistingTextChanges; images: ExistingImageChanges };
+const emptySession: EditSession = { items: [], text: {}, images: {} };
 
 export default function PdfEditor({file}: {file: File}) {
   const [session,setSession]=useState<EditSession>(emptySession);
-  const { items, text } = session;
+  const { items, text, images } = session;
   const [history,setHistory]=useState<EditSession[]>([]);
   const [future,setFuture]=useState<EditSession[]>([]);
   const [runs, setRuns] = useState<ExistingTextRun[] | null>(null);
-  const [textMode, setTextMode] = useState(false);
+  const [mode, setMode] = useState<'objects' | 'text' | 'images'>('objects');
+  const [sourceImages, setSourceImages] = useState<ExistingImage[] | null>(null);
+  const [selectedImage, setSelectedImage] = useState<string>();
   const [selectedText, setSelectedText] = useState<string>();
   const [textMessage, setTextMessage] = useState('');
   const verifiedText = useRef<{ file: File; changes: ExistingTextChanges; bytes: Uint8Array }>();
@@ -35,7 +39,7 @@ export default function PdfEditor({file}: {file: File}) {
   useEffect(()=>()=>{if(output)URL.revokeObjectURL(output);},[output]);
   useEffect(()=>{
     const id=++generation.current;
-    setSession(emptySession);setRuns(null);setTextMode(false);setSelectedText(undefined);setTextMessage('');verifiedText.current=undefined;setHistory([]);setFuture([]);setCurrentPage(1);setSelected(null);setCount(0);setError('');setOutput('');setPreview(null);
+    setSession(emptySession);setRuns(null);setMode('objects');setSourceImages(null);setSelectedImage(undefined);setSelectedText(undefined);setTextMessage('');verifiedText.current=undefined;setHistory([]);setFuture([]);setCurrentPage(1);setSelected(null);setCount(0);setError('');setOutput('');setPreview(null);
     async function read(){try{
       if(file.size>RESOURCE_LIMITS.maxFileBytes||!file.name.toLowerCase().endsWith('.pdf')||await validateFileSignatures([file]))throw new Error();
       const pdf=await PDFDocument.load(await file.arrayBuffer());
@@ -45,7 +49,7 @@ export default function PdfEditor({file}: {file: File}) {
     void read();return()=>{generation.current++;};
   },[file]);
   function invalidate(){generation.current++;setOutput('');setPreview(null);setError('');setTextMessage('');setBusy(false);}
-  function change(next:EditorItem[], changes=text){invalidate();setHistory(old=>[...old,session].slice(-20));setFuture([]);setSession({items:next,text:changes});}
+  function change(next:EditorItem[], changes=text, imageChanges=images){invalidate();setHistory(old=>[...old,session].slice(-20));setFuture([]);setSession({items:next,text:changes,images:imageChanges});}
   function checkPending(id: number) {
     const deadline = Date.now() + RESOURCE_LIMITS.processingTimeoutMs;
     return () => {
@@ -58,8 +62,8 @@ export default function PdfEditor({file}: {file: File}) {
     setSelected(null);
   }
   async function toggleTextMode() {
-    if (textMode) { setTextMode(false); return; }
-    if (runs) { setTextMode(true); return; }
+    if (mode === 'text') { setMode('objects'); return; }
+    if (runs) { setMode('text'); return; }
     const id = ++generation.current;
     const active = checkPending(id);
     setError('');
@@ -69,12 +73,37 @@ export default function PdfEditor({file}: {file: File}) {
       const indexed = await readExistingText(bytes, active);
       active();
       setRuns(indexed);
-      setTextMode(true);
+      setMode('text');
     } catch (error) {
       if (id === generation.current) setError(error instanceof Error ? error.message : 'Could not identify editable PDF text.');
     } finally {
       if (id === generation.current) setBusy(false);
     }
+  }
+  async function toggleImageMode() {
+    if (mode === 'images') { setMode('objects'); return; }
+    if (sourceImages) { setMode('images'); return; }
+    const id = ++generation.current;
+    const active = checkPending(id);
+    setError('');
+    setBusy(true);
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const indexed = await readExistingImages(bytes, active);
+      active();
+      setSourceImages(indexed);
+      setMode('images');
+    } catch (error) {
+      if (id === generation.current) setError(error instanceof Error ? error.message : 'Could not identify editable PDF images.');
+    } finally {
+      if (id === generation.current) setBusy(false);
+    }
+  }
+  function updateImage(id: string, edit?: ExistingImageChanges[string]) {
+    const next = { ...images };
+    if (edit) next[id] = edit;
+    else delete next[id];
+    change(items, text, next);
   }
   async function applyText(changes: ExistingTextChanges, message: string) {
     const id = ++generation.current;
@@ -112,7 +141,7 @@ export default function PdfEditor({file}: {file: File}) {
       fieldName: `Field ${position.id}`, fieldValue: '', required: false,
       choices: fieldType === 'radio' || fieldType === 'dropdown' ? 'Option 1\nOption 2' : undefined,
     }]);
-    setTextMode(false);
+    setMode('objects');
     setSelected(position.id);
   }
   function duplicateSelected() {
@@ -124,16 +153,18 @@ export default function PdfEditor({file}: {file: File}) {
     change([...items, copy]);
     setSelected(id);
   }
-  async function upload(image:File|undefined){
+  async function upload(image:File|undefined, target?: string){
     if(!image)return;
     invalidate();const id=generation.current;setBusy(true);
     try{
-      if(items.length>=50||image.size>2*1024*1024||!['image/png','image/jpeg'].includes(image.type)||await validateFileSignatures([image]))throw new Error();
+      if((!target&&items.length>=50)||image.size>2*1024*1024||!['image/png','image/jpeg'].includes(image.type)||await validateFileSignatures([image]))throw new Error();
       const bitmap=await createImageBitmap(image);
       try{if(bitmap.width*bitmap.height>4_000_000)throw new Error();}finally{bitmap.close();}
       const bytes=new Uint8Array(await image.arrayBuffer());
       if(generation.current!==id)return;
-      change([...items,{...base(),height:30,kind:'image',format:image.type==='image/png'?'png':'jpg',bytes}]);
+      const format = image.type === 'image/png' ? 'png' : 'jpg';
+      if (target) updateImage(target, { kind: 'replace', format, bytes });
+      else change([...items,{...base(),height:30,kind:'image',format,bytes}]);
     }catch{if(generation.current===id)setError('Choose a genuine PNG or JPEG up to 2 MB and 4 megapixels.');}
     finally{if(generation.current===id)setBusy(false);}
   }
@@ -143,7 +174,9 @@ export default function PdfEditor({file}: {file: File}) {
     try{
       const baseBytes = textBytes ?? await replaceExistingText(new Uint8Array(await file.arrayBuffer()),text,active);
       active();
-      const bytes=items.length ? await editPdf(baseBytes,items,active) : baseBytes;active();
+      const withImages = await replaceExistingImages(baseBytes, images, active);
+      active();
+      const bytes=items.length ? await editPdf(withImages,items,active) : withImages;active();
       const result=new File([bytes as BlobPart],'paperkit-edited.pdf',{type:'application/pdf'});
       setPreview(result);setOutput(URL.createObjectURL(result));
     }catch(e){if(id===generation.current)setError(e instanceof Error?e.message:'Could not edit this PDF.');}
@@ -153,11 +186,14 @@ export default function PdfEditor({file}: {file: File}) {
   function redo(){if(!future.length)return;invalidate();setHistory(old=>[...old,session].slice(-20));setSession(future[future.length-1]);setFuture(future.slice(0,-1));setSelected(null);}
   const selectedItem=items.find(item=>item.id===selected);
   return <section aria-label="Text and image editor" className="visual-editor">
-    <p>Edit supported existing text or add text, images, shapes, highlights, strike-through, links, comments and fillable form fields. Markup is drawn into the page. Text editing is for document revisions. Use a dedicated redaction tool for sensitive information. Editing invalidates digital signatures.</p>
-    <p className="inline-help">Up to 50 editor objects. Text supports standard Helvetica, Times and Courier fonts, one line up to 200 characters. Use automatic fitting or choose 6–144 pt. Western European characters only. Images retain their proportions inside the box. Coordinates are percentages from the visible page’s top-left. Preview shows the actual exported result.</p>
+    <p>Edit supported text and images already in the PDF, or add text, images, shapes, highlights, strike-through, links, comments and fillable form fields. Markup is drawn into the page. Text editing is for document revisions. Use a dedicated redaction tool for sensitive information. Editing invalidates digital signatures.</p>
+    <p className="inline-help">Up to 50 editor objects. Text supports standard Helvetica, Times and Courier fonts, one line up to 200 characters. Use automatic fitting or choose 6–144 pt. Western European characters only. New image overlays retain their proportions inside the box. Coordinates are percentages from the visible page’s top-left. Preview shows the actual exported result.</p>
     {error&&<p role="alert">{error}</p>}
     {textMessage&&<p role="status">{textMessage}</p>}
-    <button type="button" disabled={!count||busy} aria-pressed={textMode} onClick={()=>void toggleTextMode()}>Edit existing text</button>
+    <div className="option-row">
+      <button type="button" disabled={!count || busy} aria-pressed={mode === 'text'} onClick={() => void toggleTextMode()}>Edit existing text</button>
+      <button type="button" disabled={!count || busy} aria-pressed={mode === 'images'} onClick={() => void toggleImageMode()}>Edit existing images</button>
+    </div>
     <div className="option-row"><button type="button" disabled={!count||busy||items.length>=50} onClick={()=>change([...items,{...base(),kind:'text',text:'New text'}])}>Add text</button><label>Add image PNG or JPEG<input type="file" accept="image/png,image/jpeg" disabled={!count||busy||items.length>=50} onChange={e=>{void upload(e.target.files?.[0]);e.target.value='';}}/></label><button type="button" disabled={busy||!history.length} onClick={undo}>Undo last change</button><button type="button" disabled={busy||!future.length} onClick={redo}>Redo last change</button></div>
     <div className="option-row">{(['rectangle','ellipse','highlight','strike'] as const).map(kind=><button key={kind} type="button" disabled={!count||busy||items.length>=50} onClick={()=>addMarkup(kind)}>Add {kind==='strike'?'strike-through':kind}</button>)}</div>
     <div className="option-row"><button type="button" disabled={!count||busy||items.length>=50} onClick={()=>change([...items,{...base(),kind:'web-link',url:''}])}>Add web link</button><button type="button" disabled={!count||busy||items.length>=50} onClick={()=>change([...items,{...base(),kind:'page-link',destination:1}])}>Add page link</button></div>
@@ -177,9 +213,13 @@ export default function PdfEditor({file}: {file: File}) {
     {count>0&&<>
       <div className="editor-document-bar"><strong title={file.name}>{file.name}</strong><div className="option-row"><button type="button" disabled={currentPage<=1} onClick={()=>setCurrentPage(p=>p-1)}>Previous editing page</button><label>Editing page<select aria-label="Editing page" value={currentPage} onChange={e=>{setCurrentPage(Number(e.target.value));setSelected(null);}}>{Array.from({length:count},(_,i)=><option key={i+1} value={i+1}>{i+1} of {count}</option>)}</select></label><button type="button" disabled={currentPage>=count} onClick={()=>setCurrentPage(p=>p+1)}>Next editing page</button></div></div>
       <EditorCanvas file={file} items={items} page={currentPage} selected={selected} disabled={busy} onSelect={setSelected} onChange={update}
-        text={text} textBytes={textBytes} textRuns={textMode ? runs : null} selectedText={selectedText} onSelectText={selectText}
+        text={text} textBytes={textBytes} textRuns={mode === 'text' ? runs : null} selectedText={selectedText} onSelectText={selectText}
+        imageChanges={images} sourceImages={mode === 'images' ? sourceImages : null} selectedImage={selectedImage} onSelectImage={setSelectedImage}
         onDelete={id=>{change(items.filter(item=>item.id!==id));setSelected(null);}}/>
-      {textMode && runs && <ExistingTextControls runs={runs} page={currentPage} changes={text} busy={busy}
+      {mode === 'images' && sourceImages && <ExistingImageControls images={sourceImages.filter(image => image.page === currentPage)}
+        changes={images} disabled={busy} selected={selectedImage} onSelect={setSelectedImage}
+        onRemove={id => updateImage(id, { kind: 'remove' })} onRestore={id => updateImage(id)} onReplace={(file, id) => void upload(file, id)}/>}
+      {mode === 'text' && runs && <ExistingTextControls runs={runs} page={currentPage} changes={text} busy={busy}
         selected={runs.find(run=>run.id===selectedText && run.page===currentPage)} onSelect={selectText} onApply={(changes,message)=>void applyText(changes,message)}/>}
       <div className="option-row"><span>{items.length} of 50 objects</span><button type="button" disabled={busy||!selectedItem||items.length>=50} onClick={duplicateSelected}>Duplicate selected object</button><button type="button" disabled={busy||!selectedItem} onClick={()=>{change(items.filter(item=>item.id!==selected));setSelected(null);}}>Delete selected object</button></div>
     </>}
@@ -197,7 +237,7 @@ export default function PdfEditor({file}: {file: File}) {
       <button type="button" onClick={()=>change(items.filter(entry=>entry.id!==item.id))}>{item.kind === 'form-field' ? 'Remove field' : 'Remove overlay'} {index+1}</button>
     </fieldset>)}
     <p className="inline-help">Processing stays on this device. Undo and redo retain the last 20 changes until you clear files or switch tools. Later overlays are drawn on top of earlier ones.</p>
-    <button className="primary-button" disabled={busy||!count||(!items.length&&!Object.keys(text).length)} onClick={save}>{busy?'Preparing preview…':'Preview edited PDF'}</button>
+    <button className="primary-button" disabled={busy||!count||(!items.length&&!Object.keys(text).length&&!Object.keys(images).length)} onClick={save}>{busy?'Preparing preview…':'Preview edited PDF'}</button>
     {busy&&<button className="text-button" onClick={()=>{invalidate();setError('Processing cancelled.');}}>Cancel editing</button>}
     {preview&&<PdfPreview file={preview}/>}
     {output&&<><p role="status">Edited PDF verified. Review the preview before downloading.</p><a className="primary-button" href={output} download="paperkit-edited.pdf">Download edited PDF</a></>}
