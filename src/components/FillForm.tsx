@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { PDFDocument, PDFTextField, PDFCheckBox, PDFRadioGroup, StandardFonts } from 'pdf-lib';
+import { PDFDocument, PDFTextField, PDFCheckBox, PDFDropdown, PDFName, PDFRadioGroup, StandardFonts } from 'pdf-lib';
 import { validateFileSignatures } from '../utils/fileValidation';
 import { RESOURCE_LIMITS, validatePageCount, validateOutputSize } from '../utils/resourceLimits';
 
-type Field = { name: string; kind: 'text' | 'check' | 'radio'; value: string | boolean; options?: string[]; maxLength?: number };
+type Field = { name: string; kind: 'text' | 'check' | 'radio' | 'dropdown'; value: string | boolean; options?: string[]; maxLength?: number; multiline?: boolean };
 export default function FillForm({ file }: { file: File }) {
   const [fields, setFields] = useState<Field[]>([]);
   const [message, setMessage] = useState('Reading form fields…');
@@ -21,22 +21,27 @@ export default function FillForm({ file }: { file: File }) {
         const pdf = await PDFDocument.load(await file.arrayBuffer());
         const limit = validatePageCount(pdf.getPageCount());
         if (limit) throw new Error(limit);
+        if (pdf.catalog.getAcroForm()?.dict.has(PDFName.of('XFA'))) {
+          throw new Error('XFA forms are unsupported. Choose a standard PDF form.');
+        }
         const form = pdf.getForm();
-        if (form.hasXFA()) throw new Error('XFA forms are unsupported. Choose a standard PDF form.');
         const all = form.getFields();
         if (all.length > 200) throw new Error('This tool supports up to 200 form fields.');
         const supported: Field[] = [];
         for (const field of all) {
           if (field.isReadOnly()) continue;
           if (field instanceof PDFTextField && !field.isRichFormatted() && !field.isFileSelector()) supported.push({
-            name: field.getName(), kind: 'text', value: field.getText() || '', maxLength: field.getMaxLength(),
+            name: field.getName(), kind: 'text', value: field.getText() || '', maxLength: field.getMaxLength(), multiline: field.isMultiline(),
           });
           if (field instanceof PDFCheckBox) supported.push({name: field.getName(), kind: 'check', value: field.isChecked()});
+          if (field instanceof PDFDropdown && !field.isMultiselect() && !field.isEditable()) {
+            supported.push({name: field.getName(), kind: 'dropdown', value: field.getSelected()[0] || '', options: field.getOptions()});
+          }
           if (field instanceof PDFRadioGroup) supported.push({name: field.getName(), kind: 'radio', value: field.getSelected() || '', options: field.getOptions()});
         }
         if (job.current !== id) return;
         setFields(supported);
-        setMessage(supported.length ? 'Edit the supported fields below. Other fields retain their values.' : 'No editable text, checkbox or radio fields were found.');
+        setMessage(supported.length ? 'Edit the supported fields below. Other fields retain their values.' : 'No editable text, checkbox, dropdown or radio fields were found.');
       } catch {
         if (job.current === id) setMessage('Cannot read this form. Choose an unencrypted standard PDF with at most 500 pages and 200 fields.');
       } finally {
@@ -62,13 +67,14 @@ export default function FillForm({ file }: { file: File }) {
         active();
         if (field.kind === 'text') {
           // Validate encoding without exposing the user's value in an error.
-          font.encodeText(String(field.value));
-          form.getTextField(field.name).setText(String(field.value));
+          const value = String(field.value);
+          for (const line of field.multiline ? value.split('\n') : [value]) font.encodeText(line);
+          form.getTextField(field.name).setText(value);
         } else if (field.kind === 'check') {
           const target = form.getCheckBox(field.name);
           if (field.value) target.check(); else target.uncheck();
         } else {
-          const target = form.getRadioGroup(field.name);
+          const target = field.kind === 'radio' ? form.getRadioGroup(field.name) : form.getDropdown(field.name);
           if (field.value) target.select(String(field.value)); else target.clear();
         }
       }
@@ -95,7 +101,7 @@ export default function FillForm({ file }: { file: File }) {
       <label htmlFor={'form-field-'+index}>{field.name}</label>
       {field.kind === 'text' && <textarea id={'form-field-'+index} disabled={busy} maxLength={field.maxLength} value={String(field.value)} onChange={event=>update(index,event.target.value)}/>}
       {field.kind === 'check' && <input id={'form-field-'+index} disabled={busy} type="checkbox" checked={Boolean(field.value)} onChange={event=>update(index,event.target.checked)}/>}
-      {field.kind === 'radio' && <select id={'form-field-'+index} disabled={busy} value={String(field.value)} onChange={event=>update(index,event.target.value)}>
+      {(field.kind === 'radio' || field.kind === 'dropdown') && <select id={'form-field-'+index} disabled={busy} value={String(field.value)} onChange={event=>update(index,event.target.value)}>
         <option value="">No selection</option>{field.options?.map(option=><option key={option}>{option}</option>)}
       </select>}
     </div>)}

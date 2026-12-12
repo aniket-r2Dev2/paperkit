@@ -30,7 +30,7 @@ const tools = [
  {key:'mix' as const,label:'Alternate & mix PDFs',description:'Interleave two PDFs, including front and back scans.',icon:Files},
  {key:'comments' as const,label:'Edit PDF comments',description:'Edit or remove existing standalone sticky notes.',icon:FileText},
  {key:'links' as const,label:'Edit PDF links',description:'Change or remove existing web and page links.',icon:FileText},
- {key:'editor' as const,label:'Add text & images',description:'Edit supported PDF text and add images, markup, links and comments.',icon:FileText},
+ {key:'editor' as const,label:'Add text & images',description:'Edit text and add images, markup, links and fillable form fields.',icon:FileText},
  {key:'protect' as const,label:'Protect PDF',description:'Add password protection to your PDF.',icon:LockKeyhole},
  {key:'unlock' as const,label:'Unlock PDF',description:'Remove encryption with the correct password.',icon:LockKeyhole},
  {key:'merge' as const,label:'Merge PDF',description:'Combine PDFs and images in the order you choose.',icon:Files,tag:'Popular'},

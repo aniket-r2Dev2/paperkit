@@ -92,9 +92,10 @@ export default function EditorCanvas({ file, items, page, selected, disabled, on
         }} style={{ left: `${run.box.x}%`, top: `${run.box.y}%`, width: `${run.box.width}%`, height: `${run.box.height}%` }}/>)}
       {ready && !textRuns && items.filter(item => item.page === page).map(item => {
         const index = items.indexOf(item) + 1;
+        const label = item.kind === 'form-field' ? `form field ${index}` : `overlay ${index}`;
         const box = draft?.id === item.id ? draft.box : boxFor(item);
         return <div key={item.id} className={selected === item.id ? 'editor-object is-selected' : 'editor-object'} style={{ left: `${box.x}%`, top: `${box.y}%`, width: `${box.width}%`, height: `${box.height}%` }}>
-          <button type="button" disabled={disabled} className="editor-object-hit" aria-label={`Select overlay ${index}`} aria-pressed={selected === item.id}
+          <button type="button" disabled={disabled} className="editor-object-hit" aria-label={`Select ${label}`} aria-pressed={selected === item.id}
             onClick={() => onSelect(item.id)} onPointerDown={e => start(e, item)} onPointerMove={move} onPointerUp={e => finish(e)} onPointerCancel={e => finish(e, true)}
             onLostPointerCapture={() => { gesture.current = null; setDraft(null); }}
             onKeyDown={e => {
@@ -103,7 +104,7 @@ export default function EditorCanvas({ file, items, page, selected, disabled, on
               const delta: Record<string, number[]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
               if (delta[e.key]) { e.preventDefault(); const [x, y] = delta[e.key]; onChange(item.id, transformEditorBox(boxFor(item), x * (e.shiftKey ? 5 : 1), y * (e.shiftKey ? 5 : 1))); }
             }}><span>{index}</span></button>
-          {selected === item.id && item.kind !== 'comment' && <button type="button" disabled={disabled} className="editor-resize" aria-label={`Resize overlay ${index}`} onPointerDown={e => start(e, item, true)} onPointerMove={move} onPointerUp={e => finish(e)} onPointerCancel={e => finish(e, true)} onLostPointerCapture={() => { gesture.current = null; setDraft(null); }} onKeyDown={e => {
+          {selected === item.id && item.kind !== 'comment' && <button type="button" disabled={disabled} className="editor-resize" aria-label={`Resize ${label}`} onPointerDown={e => start(e, item, true)} onPointerMove={move} onPointerUp={e => finish(e)} onPointerCancel={e => finish(e, true)} onLostPointerCapture={() => { gesture.current = null; setDraft(null); }} onKeyDown={e => {
             if (e.key === 'Escape') { gesture.current = null; setDraft(null); }
             const delta: Record<string, number[]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
             if (delta[e.key]) { e.preventDefault(); const [x, y] = delta[e.key]; onChange(item.id, transformEditorBox(item, x * (e.shiftKey ? 5 : 1), y * (e.shiftKey ? 5 : 1), true)); }

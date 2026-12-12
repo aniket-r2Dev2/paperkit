@@ -30,7 +30,7 @@ Reference: https://www.sejda.com/pdf-editor (reviewed 6 December 2026). The comp
 | Whiteout | None | Opaque cover with clear distinction from secure content removal |
 | Links | Add web/page links; separate existing-link editor | Unified link selection; email/phone actions, repeat placement |
 | Comments | Add notes; separate standalone-note editor | Unified comment sidebar; replies, popups, rich text |
-| Forms | Separate text/checkbox/radio filling | Create/edit fields, multiline/dropdown, tab order, field detection and signature boxes |
+| Forms | Create text, multiline text, checkbox, dropdown and radio fields in the editor. Fill these fields with the separate form tool. | Edit pre-existing field definitions, field detection, tab order and signature boxes in the editor |
 | Signatures | Separate type/draw/upload | Unified placement, multiple signatures, optional camera capture |
 | Page operations | Separate organize, crop, rotate, merge tools | Shared document transaction model and history |
 | Document creation | File input | Blank document, insert pages, attachments |
@@ -49,6 +49,10 @@ Reference: https://www.sejda.com/pdf-editor (reviewed 6 December 2026). The comp
 Existing-text selection and Find & Replace share the same content-stream editor. PaperKit selects independently positioned, single-line text with supported standard PDF fonts and WinAnsi encoding. Replacements retain the original font and position and must fit within the original width. Search matches literal text within supported runs, optionally matches case and searches all supported pages. Replace All is verified as one change before entering undo history. Verification reopens the rewritten document with PDF.js and compares text and baseline positions for every text item on affected pages.
 
 The initial implementation skips scans, custom and embedded fonts, rotated text runs, and strings that span multiple PDF text operands. The scan for editable content is bounded to 4,000 text runs and 64 MiB of decoded page streams, with up to 200 changed runs per document. Extraction is also bounded by text-item counts per page and document. Editing the visible text is suitable for document revisions. Use a dedicated redaction operation to remove sensitive data.
+
+## Fillable form fields
+
+New fields use the canvas, placement controls and shared undo history. The export keeps them as interactive AcroForm widgets and verifies their type, names, selected values and page placement after reopening the file. Field names are flat and unique. Radio groups place one button and a visible label per choice. Users can fill the resulting PDF in a compatible viewer or use PaperKit’s Fill PDF Form tool.
 
 ## Architecture and safeguards
 
