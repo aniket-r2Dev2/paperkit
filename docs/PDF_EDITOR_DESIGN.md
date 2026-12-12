@@ -25,7 +25,7 @@ Reference: https://www.sejda.com/pdf-editor (reviewed 6 December 2026). The comp
 | --- | --- | --- |
 | Visual editing | Numeric overlay placement, exported preview | Stage 1: selectable canvas objects, drag/resize, page navigation, duplicate and redo |
 | Text | Formatted single-line overlays and verified replacement of supported source text, including document-wide find/replace | Multiline and Unicode overlays, alignment, embedded/custom font editing and matches spanning text runs |
-| Images | Add PNG/JPEG overlays | Drag/resize session images; later replace/remove original image objects and stamps |
+| Images | Add and position PNG/JPEG overlays. Remove or replace supported page images in their original placement. | Inline images, images inside nested PDF objects, and stamps |
 | Markup | Rectangle/ellipse outlines, highlights, strike-through | Fill colors, line/arrow, underline, freehand and text-selection anchoring |
 | Whiteout | None | Opaque cover with clear distinction from secure content removal |
 | Links | Add web/page links; separate existing-link editor | Unified link selection; email/phone actions, repeat placement |
@@ -49,6 +49,10 @@ Reference: https://www.sejda.com/pdf-editor (reviewed 6 December 2026). The comp
 Existing-text selection and Find & Replace share the same content-stream editor. PaperKit selects independently positioned, single-line text with supported standard PDF fonts and WinAnsi encoding. Replacements retain the original font and position and must fit within the original width. Search matches literal text within supported runs, optionally matches case and searches all supported pages. Replace All is verified as one change before entering undo history. Verification reopens the rewritten document with PDF.js and compares text and baseline positions for every text item on affected pages.
 
 The initial implementation skips scans, custom and embedded fonts, rotated text runs, and strings that span multiple PDF text operands. The scan for editable content is bounded to 4,000 text runs and 64 MiB of decoded page streams, with up to 200 changed runs per document. Extraction is also bounded by text-item counts per page and document. Editing the visible text is suitable for document revisions. Use a dedicated redaction operation to remove sensitive data.
+
+## Existing images
+
+Image editing targets individual image draws in a page’s content stream. Replacements preserve the original transform and surrounding clipping. PaperKit rewrites only the affected page’s streams and resources, reopens the result, and checks the image sequence, pixel dimensions and transforms. Other placements of the same image remain intact. Use a dedicated redaction tool for sensitive content, because editing a draw does not remove every stored copy of its underlying bytes.
 
 ## Fillable form fields
 

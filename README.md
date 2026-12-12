@@ -100,6 +100,12 @@ Choose one standard PDF containing existing form fields. Edit text, checkbox, dr
 
 Choose one PDF and type, draw, or upload a PNG/JPEG signature. Select a page and adjust position and size using the percentage controls. The preview and output follow the page's displayed rotation and crop. The signature is embedded as an image, while existing form fields remain editable. This provides a visual signature without digital certificate verification. Uploads are limited to 2 MB and 4 megapixels. Signature data stays in page memory and is discarded on Clear all or switching tools.
 
+## Edit existing PDF images
+
+Open **Add text & images** and choose **Edit existing images**. Select an outlined image or use the page’s image list. Remove it or replace it with a PNG or JPEG up to 2 MB and 4 megapixels. A replacement uses the same position and transform and may stretch to fit. Undo and redo are shared with text and overlay edits. PaperKit verifies image placement in the exported file.
+
+The editor supports up to 20 changes to images drawn directly on a PDF page. Images inside nested objects, image masks, and pages containing inline images are outside the supported editing subset. Use a dedicated redaction tool to remove sensitive information.
+
 ## Create fillable PDF fields
 
 Open **Add text & images**, choose a form field type, and click **Add form field**. Name the field and drag or resize it in the canvas. Use the numeric controls for exact page placement. Text and multiline text fields accept an initial value. Radio groups and dropdowns take one choice per line and can start with a selection. The required flag is saved in the PDF. Turn on **Initially checked** to set a checkbox’s starting state.

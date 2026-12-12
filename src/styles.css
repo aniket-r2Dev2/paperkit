@@ -139,3 +139,8 @@ input::placeholder,textarea::placeholder { color: var(--muted); opacity: 1; font
 
 .editor-item .editor-form-checkbox { flex-direction: row; align-items: center; }
 .editor-item select { max-width: min(30ch, 100%); }
+
+.editor-image-hit { position: absolute; min-width: 0; min-height: 0; padding: 0; border: 1px dashed #0756a8; border-radius: 2px; background: #1976d214; }
+.editor-image-hit:hover, .editor-image-hit[aria-pressed="true"] { outline: 2px solid #0756a8; }
+.editor-image-hit span { position: absolute; top: 0; left: 0; padding: 2px 5px; background: #0756a8; color: white; font-size: 11px; }
+.editor-existing-images select { max-width: min(34ch, 75vw); }
