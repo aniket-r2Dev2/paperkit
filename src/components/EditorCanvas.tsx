@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
-import { getDocument, GlobalWorkerOptions, type RenderTask } from 'pdfjs-dist';
+import { getDocument, GlobalWorkerOptions, TextLayer, type RenderTask } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { editPdf, type EditorItem } from '../utils/pdfEditor';
 import { replaceExistingText, type ExistingTextChanges, type ExistingTextRun } from '../utils/pdfExistingText';
 import { replaceExistingImages, type ExistingImage, type ExistingImageChanges } from '../utils/pdfExistingImages';
+import EditorTextMarkup, { type EditorTextLayer } from './EditorTextMarkup';
+import type { TextMarkupKind, TextMarkupQuad } from '../utils/pdfTextMarkup';
 import FreehandLayer from './FreehandLayer';
 import type { FreehandStroke } from '../utils/editorMarkup';
 import { transformEditorBox, type EditorBox } from '../utils/editorGeometry';
@@ -11,6 +13,8 @@ import { RESOURCE_LIMITS } from '../utils/resourceLimits';
 GlobalWorkerOptions.workerSrc = workerUrl;
 
 type Props = {
+  annotateText: boolean;
+  onApplyTextMarkup: (kind: TextMarkupKind, quads: TextMarkupQuad[]) => void;
   drawFreehand: boolean;
   onDrawFreehand: (stroke: FreehandStroke) => void;
   onCancelFreehand: () => void;
@@ -19,14 +23,18 @@ type Props = {
   selectedImage?: string;
   onSelectImage: (id: string) => void;
   text: ExistingTextChanges; textBytes?: Uint8Array; textRuns: ExistingTextRun[] | null; selectedText?: string; onSelectText: (run: ExistingTextRun) => void; file: File; items: EditorItem[]; page: number; selected: number | null; disabled: boolean; onSelect: (id: number) => void; onChange: (id: number, box: EditorBox) => void; onDelete: (id: number) => void };
+type PlacedItem = Exclude<EditorItem, { kind: 'text-markup' }>;
 type Gesture = { id: number; pointer: number; x: number; y: number; width: number; height: number; box: EditorBox; resize: boolean };
 
-export default function EditorCanvas({ file, items, page, selected, disabled, onSelect, onChange, onDelete, text, textBytes, textRuns, selectedText, onSelectText, imageChanges, sourceImages, selectedImage, onSelectImage, drawFreehand, onDrawFreehand, onCancelFreehand }: Props) {
+export default function EditorCanvas({ file, items, page, selected, disabled, onSelect, onChange, onDelete, text, textBytes, textRuns, selectedText, onSelectText, imageChanges, sourceImages, selectedImage, onSelectImage, drawFreehand, onDrawFreehand, onCancelFreehand, annotateText, onApplyTextMarkup }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
   const [draft, setDraft] = useState<{ id: number; box: EditorBox } | null>(null);
   const [ready, setReady] = useState(false);
+  const [textLayer, setTextLayer] = useState<EditorTextLayer | null>(null);
+  const textLayerSource = useRef<{ file: File; page: number; text: ExistingTextChanges; overlays: string }>();
+  const textOverlays = JSON.stringify(items.filter(item => item.kind === 'text'));
   const [message, setMessage] = useState('Preparing page…');
   const [noteSize, setNoteSize] = useState({ width: 4, height: 4 });
   useEffect(() => { gesture.current = null; setDraft(null); }, [file, page, items, disabled]);
@@ -35,6 +43,14 @@ export default function EditorCanvas({ file, items, page, selected, disabled, on
     let stopped = false;
     let task: ReturnType<typeof getDocument> | undefined;
     let render: RenderTask | undefined;
+    let selectionLayer: TextLayer | undefined;
+    const cachedLayer = textLayerSource.current;
+    const needsTextLayer = annotateText && (!cachedLayer || cachedLayer.file !== file || cachedLayer.page !== page
+      || cachedLayer.text !== text || cachedLayer.overlays !== textOverlays);
+    if (needsTextLayer || !annotateText) {
+      textLayerSource.current = undefined;
+      setTextLayer(null);
+    }
     setMessage('Preparing page…');
     const timer = window.setTimeout(() => { void draw(); }, 200);
     async function draw() {
@@ -66,14 +82,25 @@ export default function EditorCanvas({ file, items, page, selected, disabled, on
         canvas.current.getContext('2d')!.drawImage(buffer, 0, 0);
         setNoteSize({ width: 2200 / natural.width, height: 2200 / natural.height });
         setReady(true);
+        if (needsTextLayer) {
+          const element = document.createElement('div');
+          element.className = 'editor-pdf-text-layer';
+          const unrotated = pdfPage.getViewport({ scale: 1, rotation: 0 });
+          selectionLayer = new TextLayer({ container: element, viewport: unrotated, textContentSource: pdfPage.streamTextContent() });
+          await selectionLayer.render();
+          active();
+          const [left, bottom, right, top] = unrotated.viewBox;
+          textLayerSource.current = { file, page, text, overlays: textOverlays };
+          setTextLayer({ element, spans: selectionLayer.textDivs, width: right - left, height: top - bottom, rotation: natural.rotation, page });
+        }
         setMessage(warning ? `Showing the page without overlays. ${warning}` : 'Preview includes current edits. Selection outlines are not exported.');
       } catch { if (!stopped) setMessage('Page preview unavailable. Check the document and object properties.'); }
       finally { await task?.destroy().catch(() => {}); }
     }
-    return () => { stopped = true; clearTimeout(timer); render?.cancel(); void task?.destroy().catch(() => {}); };
-  }, [file, items, page, text, textBytes, imageChanges]);
-  function boxFor(item: EditorItem): EditorBox { return item.kind === 'comment' ? { ...item, ...noteSize } : item; }
-  function start(event: PointerEvent<HTMLButtonElement>, item: EditorItem, resize = false) {
+    return () => { stopped = true; clearTimeout(timer); render?.cancel(); selectionLayer?.cancel(); void task?.destroy().catch(() => {}); };
+  }, [file, items, page, text, textBytes, imageChanges, annotateText, textOverlays]);
+  function boxFor(item: PlacedItem): EditorBox { return item.kind === 'comment' ? { ...item, ...noteSize } : item; }
+  function start(event: PointerEvent<HTMLButtonElement>, item: PlacedItem, resize = false) {
     if (disabled || !ready || event.button !== 0 || !sheet.current) return;
     event.preventDefault(); event.stopPropagation(); onSelect(item.id); event.currentTarget.focus();
     const bounds = sheet.current.getBoundingClientRect();
@@ -111,9 +138,10 @@ export default function EditorCanvas({ file, items, page, selected, disabled, on
         style={{ left: `${image.box.x}%`, top: `${image.box.y}%`, width: `${image.box.width}%`, height: `${image.box.height}%` }}>
         <span>{index + 1}</span>
       </button>)}
-      {ready && !textRuns && !sourceImages && !drawFreehand && items.filter(item => item.page === page).map(item => {
-        const index = items.indexOf(item) + 1;
-        const label = item.kind === 'form-field' ? `form field ${index}` : `overlay ${index}`;
+      {ready && !textRuns && !sourceImages && !drawFreehand && !annotateText && items.map((item, index) => {
+        if (item.kind === 'text-markup' || item.page !== page) return null;
+        const number = index + 1;
+        const label = item.kind === 'form-field' ? `form field ${number}` : `overlay ${number}`;
         const box = draft?.id === item.id ? draft.box : boxFor(item);
         return <div key={item.id} className={selected === item.id ? 'editor-object is-selected' : 'editor-object'} style={{ left: `${box.x}%`, top: `${box.y}%`, width: `${box.width}%`, height: `${box.height}%` }}>
           <button type="button" disabled={disabled} className="editor-object-hit" aria-label={`Select ${label}`} aria-pressed={selected === item.id}
@@ -124,7 +152,7 @@ export default function EditorCanvas({ file, items, page, selected, disabled, on
               if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); onDelete(item.id); return; }
               const delta: Record<string, number[]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
               if (delta[e.key]) { e.preventDefault(); const [x, y] = delta[e.key]; onChange(item.id, transformEditorBox(boxFor(item), x * (e.shiftKey ? 5 : 1), y * (e.shiftKey ? 5 : 1))); }
-            }}><span>{index}</span></button>
+            }}><span>{number}</span></button>
           {selected === item.id && item.kind !== 'comment' && <button type="button" disabled={disabled} className="editor-resize" aria-label={`Resize ${label}`} onPointerDown={e => start(e, item, true)} onPointerMove={move} onPointerUp={e => finish(e)} onPointerCancel={e => finish(e, true)} onLostPointerCapture={() => { gesture.current = null; setDraft(null); }} onKeyDown={e => {
             if (e.key === 'Escape') { gesture.current = null; setDraft(null); }
             const delta: Record<string, number[]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
@@ -133,6 +161,8 @@ export default function EditorCanvas({ file, items, page, selected, disabled, on
         </div>;
       })}
     </div>
-    <p className="inline-help">{textRuns ? 'Select an outlined text run to edit it.' : sourceImages ? 'Select an outlined image to edit it.' : drawFreehand ? 'Drag on the page to draw a stroke. Press Escape to exit freehand drawing.' : 'Select an added object to move it. Drag its corner to resize, or use arrow keys (Shift for larger steps). Delete removes the selected object; Escape cancels a drag. Numeric properties below provide exact placement.'}</p>
+    {annotateText && !disabled && textLayer?.page === page && sheet.current &&
+      <EditorTextMarkup sheet={sheet.current} layer={textLayer} onApply={onApplyTextMarkup}/>}
+    {!annotateText && <p className="inline-help">{textRuns ? 'Select an outlined text run to edit it.' : sourceImages ? 'Select an outlined image to edit it.' : drawFreehand ? 'Drag on the page to draw a stroke. Press Escape to exit freehand drawing.' : 'Select an added object to move it. Drag its corner to resize, or use arrow keys (Shift for larger steps). Delete removes the selected object; Escape cancels a drag. Numeric properties below provide exact placement.'}</p>}
   </section>;
 }

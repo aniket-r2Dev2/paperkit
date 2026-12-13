@@ -26,7 +26,7 @@ Reference: https://www.sejda.com/pdf-editor (reviewed 6 December 2026). The comp
 | Visual editing | Numeric overlay placement, exported preview | Stage 1: selectable canvas objects, drag/resize, page navigation, duplicate and redo |
 | Text | Formatted single-line overlays and verified replacement of supported source text, including document-wide find/replace | Multiline and Unicode overlays, alignment, embedded/custom font editing and matches spanning text runs |
 | Images | Add and position PNG/JPEG overlays. Remove or replace supported page images in their original placement. | Inline images, images inside nested PDF objects, and stamps |
-| Markup | Rectangle and ellipse with optional fill, highlights, strike-through, underlines, lines, arrows and freehand drawing | Text-selection anchoring |
+| Markup | Rectangle and ellipse with optional fill, highlights, strike-through, underlines, lines, arrows and freehand drawing. Highlight, underline and strike through selected text with PDF annotations. | Text at arbitrary angles |
 | Whiteout | Opaque white cover over page content, with the original content retained in the PDF | Permanent redaction requires its own workflow |
 | Links | Add web/page links; separate existing-link editor | Unified link selection; email/phone actions, repeat placement |
 | Comments | Add notes; separate standalone-note editor | Unified comment sidebar; replies, popups, rich text |
