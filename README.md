@@ -100,6 +100,12 @@ Choose one standard PDF containing existing form fields. Edit text, checkbox, dr
 
 Choose one PDF and type, draw, or upload a PNG/JPEG signature. Select a page and adjust position and size using the percentage controls. The preview and output follow the page's displayed rotation and crop. The signature is embedded as an image, while existing form fields remain editable. This provides a visual signature without digital certificate verification. Uploads are limited to 2 MB and 4 megapixels. Signature data stays in page memory and is discarded on Clear all or switching tools.
 
+## Draw and mark up PDF pages
+
+In **Add text & images**, choose **Draw freehand** and drag on the page with a mouse, pen, or touch. Each stroke is one undo step. Select it to move, resize, recolor, or delete it. Use **Add line** or **Add arrow** for directional straight marks, **Add underline** to mark the bottom of a box, and **Fill shape** to set a rectangle or ellipse’s interior color.
+
+**Add whiteout** places an opaque white rectangle on the page. Covered content remains in the PDF and can still be recovered. Use a dedicated redaction tool for sensitive information.
+
 ## Edit existing PDF images
 
 Open **Add text & images** and choose **Edit existing images**. Select an outlined image or use the page’s image list. Remove it or replace it with a PNG or JPEG up to 2 MB and 4 megapixels. A replacement uses the same position and transform and may stretch to fit. Undo and redo are shared with text and overlay edits. PaperKit verifies image placement in the exported file.
