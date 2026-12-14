@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { PDFDocument } from 'pdf-lib';
 import PdfPreview from './PdfPreview';
 import EditorCanvas from './EditorCanvas';
 import EditorFormControls from './EditorFormControls';
+import EditorFillForm, { editorFormValueId } from './EditorFillForm';
+import { readFillableFields, type FillableField, type FormValue, type FormValueChanges } from '../utils/pdfFormValues';
 import { editorFormFieldLabels, type EditorFormFieldType } from '../utils/editorFormFields';
 import ExistingImageControls from './ExistingImageControls';
 import { readExistingImages, replaceExistingImages, type ExistingImage, type ExistingImageChanges } from '../utils/pdfExistingImages';
@@ -14,21 +16,24 @@ import { markupLabels, strokeDirections, type FreehandStroke, type MarkupKind, t
 import { validateFileSignatures } from '../utils/fileValidation';
 import { RESOURCE_LIMITS, validatePageCount } from '../utils/resourceLimits';
 
-type EditSession = { items: EditorItem[]; text: ExistingTextChanges; images: ExistingImageChanges };
-const emptySession: EditSession = { items: [], text: {}, images: {} };
+type EditSession = { items: EditorItem[]; text: ExistingTextChanges; images: ExistingImageChanges; formValues: FormValueChanges };
+const emptySession: EditSession = { items: [], text: {}, images: {}, formValues: new Map() };
 
 export default function PdfEditor({file}: {file: File}) {
   const [session,setSession]=useState<EditSession>(emptySession);
-  const { items, text, images } = session;
+  const { items, text, images, formValues } = session;
   const [history,setHistory]=useState<EditSession[]>([]);
   const [future,setFuture]=useState<EditSession[]>([]);
   const [runs, setRuns] = useState<ExistingTextRun[] | null>(null);
-  const [mode, setMode] = useState<'objects' | 'text' | 'images' | 'freehand' | 'annotate'>('objects');
+  const [mode, setMode] = useState<'objects' | 'text' | 'images' | 'freehand' | 'annotate' | 'forms'>('objects');
   const [sourceImages, setSourceImages] = useState<ExistingImage[] | null>(null);
   const [selectedImage, setSelectedImage] = useState<string>();
   const [selectedText, setSelectedText] = useState<string>();
   const [textMessage, setTextMessage] = useState('');
   const verifiedText = useRef<{ file: File; changes: ExistingTextChanges; bytes: Uint8Array }>();
+  const [fillableFields, setFillableFields] = useState<FillableField[] | null>(null);
+  const [selectedField, setSelectedField] = useState('');
+  const fillableNames = useMemo(() => fillableFields && new Set(fillableFields.map(field => field.name)), [fillableFields]);
   const [newFieldType, setNewFieldType] = useState<EditorFormFieldType>('text');
   const [currentPage,setCurrentPage]=useState(1);
   const [selected,setSelected]=useState<number|null>(null);
@@ -42,6 +47,7 @@ export default function PdfEditor({file}: {file: File}) {
   useEffect(()=>{
     const id=++generation.current;
     setSession(emptySession);setRuns(null);setMode('objects');setSourceImages(null);setSelectedImage(undefined);setSelectedText(undefined);setTextMessage('');verifiedText.current=undefined;setHistory([]);setFuture([]);setCurrentPage(1);setSelected(null);setCount(0);setError('');setOutput('');setPreview(null);
+    setFillableFields(null);setSelectedField('');
     async function read(){try{
       if(file.size>RESOURCE_LIMITS.maxFileBytes||!file.name.toLowerCase().endsWith('.pdf')||await validateFileSignatures([file]))throw new Error();
       const pdf=await PDFDocument.load(await file.arrayBuffer());
@@ -51,7 +57,7 @@ export default function PdfEditor({file}: {file: File}) {
     void read();return()=>{generation.current++;};
   },[file]);
   function invalidate(){generation.current++;setOutput('');setPreview(null);setError('');setTextMessage('');setBusy(false);}
-  function change(next:EditorItem[], changes=text, imageChanges=images){invalidate();setHistory(old=>[...old,session].slice(-20));setFuture([]);setSession({items:next,text:changes,images:imageChanges});}
+  function change(next:EditorItem[], changes=text, imageChanges=images, filled=formValues){invalidate();setHistory(old=>[...old,session].slice(-20));setFuture([]);setSession({items:next,text:changes,images:imageChanges,formValues:filled});}
   function checkPending(id: number) {
     const deadline = Date.now() + RESOURCE_LIMITS.processingTimeoutMs;
     return () => {
@@ -100,6 +106,37 @@ export default function PdfEditor({file}: {file: File}) {
     } finally {
       if (id === generation.current) setBusy(false);
     }
+  }
+  async function toggleFormsMode() {
+    if (mode === 'forms') { setMode('objects'); return; }
+    if (fillableFields) { setMode('forms'); return; }
+    const id = ++generation.current;
+    const active = checkPending(id);
+    setError('');
+    setBusy(true);
+    try {
+      const pdf = await PDFDocument.load(await file.arrayBuffer(), { updateMetadata: false });
+      active();
+      const fields = readFillableFields(pdf);
+      setFillableFields(fields);
+      setSelectedField(fields[0]?.name ?? '');
+      setMode('forms');
+    } catch (error) {
+      if (id === generation.current) setError(error instanceof Error ? error.message : 'Could not read existing form fields.');
+    } finally {
+      if (id === generation.current) setBusy(false);
+    }
+  }
+  function applyFormValue(field: FillableField, value: FormValue) {
+    const next = new Map(formValues);
+    if (value === field.value) next.delete(field.name);
+    else next.set(field.name, value);
+    change(items, text, images, next);
+    selectFormWidget(field.name);
+  }
+  function selectFormWidget(name: string) {
+    setSelectedField(name);
+    requestAnimationFrame(() => document.getElementById(editorFormValueId)?.focus());
   }
   function updateImage(id: string, edit?: ExistingImageChanges[string]) {
     const next = { ...images };
@@ -200,7 +237,7 @@ export default function PdfEditor({file}: {file: File}) {
       active();
       const withImages = await replaceExistingImages(baseBytes, images, active);
       active();
-      const bytes=items.length ? await editPdf(withImages,items,active) : withImages;active();
+      const bytes = items.length || formValues.size ? await editPdf(withImages, items, active, formValues) : withImages;active();
       const result=new File([bytes as BlobPart],'paperkit-edited.pdf',{type:'application/pdf'});
       setPreview(result);setOutput(URL.createObjectURL(result));
     }catch(e){if(id===generation.current)setError(e instanceof Error?e.message:'Could not edit this PDF.');}
@@ -209,6 +246,8 @@ export default function PdfEditor({file}: {file: File}) {
   function undo(){if(!history.length)return;invalidate();setFuture(old=>[...old,session].slice(-20));setSession(history[history.length-1]);setHistory(history.slice(0,-1));setSelected(null);}
   function redo(){if(!future.length)return;invalidate();setHistory(old=>[...old,session].slice(-20));setSession(future[future.length-1]);setFuture(future.slice(0,-1));setSelected(null);}
   const selectedItem=items.find(item=>item.id===selected);
+  const formField = fillableFields?.find(field => field.name === selectedField);
+  const formValue = formField && (formValues.get(formField.name) ?? formField.value);
   return <section aria-label="Text and image editor" className="visual-editor">
     <p>Edit supported text and images already in the PDF, or add text, images, shapes, highlights, strike-through, links, comments and fillable form fields. Markup is drawn into the page. Text editing is for document revisions. Use a dedicated redaction tool for sensitive information. Editing invalidates digital signatures.</p>
     <p className="inline-help">Up to 50 editor objects. Text supports standard Helvetica, Times and Courier fonts, one line up to 200 characters. Use automatic fitting or choose 6–144 pt. Western European characters only. New image overlays retain their proportions inside the box. Coordinates are percentages from the visible page’s top-left. Preview shows the actual exported result.</p>
@@ -230,6 +269,8 @@ export default function PdfEditor({file}: {file: File}) {
     <div className="option-row"><button type="button" disabled={!count||busy||items.length>=50} onClick={()=>change([...items,{...base(),kind:'web-link',url:''}])}>Add web link</button><button type="button" disabled={!count||busy||items.length>=50} onClick={()=>change([...items,{...base(),kind:'page-link',destination:1}])}>Add page link</button></div>
     <div className="option-row"><button type="button" disabled={!count||busy||items.length>=50} onClick={()=>change([...items,{...base(),kind:'comment',text:'',author:''}])}>Add comment</button></div>
     <div className="option-row">
+      <button type="button" disabled={!count || busy} aria-pressed={mode === 'forms'}
+        onClick={() => void toggleFormsMode()}>Fill existing form fields</button>
       <label>Form field type <select value={newFieldType} disabled={!count || busy || items.length >= 50}
         onChange={event => setNewFieldType(event.target.value as EditorFormFieldType)}>
         {Object.entries(editorFormFieldLabels).map(([type, label]) => <option key={type} value={type}>{label}</option>)}
@@ -247,7 +288,22 @@ export default function PdfEditor({file}: {file: File}) {
         drawFreehand={mode === 'freehand'} onDrawFreehand={addFreehand} onCancelFreehand={() => setMode('objects')} file={file} items={items} page={currentPage} selected={selected} disabled={busy} onSelect={setSelected} onChange={update}
         text={text} textBytes={textBytes} textRuns={mode === 'text' ? runs : null} selectedText={selectedText} onSelectText={selectText}
         imageChanges={images} sourceImages={mode === 'images' ? sourceImages : null} selectedImage={selectedImage} onSelectImage={setSelectedImage}
+        formValues={formValues} formFields={mode === 'forms' ? fillableNames : null}
+        selectedFormField={selectedField} onSelectFormField={selectFormWidget}
         onDelete={id=>{change(items.filter(item=>item.id!==id));setSelected(null);}}/>
+      {mode === 'forms' && <section aria-label="Fill existing fields">
+        {fillableFields?.length ? <>
+          <div className="option-row">
+            <label htmlFor="existing-form-field">Existing form field</label>
+            <select id="existing-form-field" value={selectedField} disabled={busy}
+              onChange={event => setSelectedField(event.target.value)}>
+              {fillableFields.map(field => <option key={field.name} value={field.name}>{field.name}</option>)}
+            </select>
+          </div>
+          {formField && formValue !== undefined && <EditorFillForm key={JSON.stringify([formField.name, formValue])}
+            field={formField} value={formValue} disabled={busy} onApply={value => applyFormValue(formField, value)}/>}
+        </> : <p role="status">No editable text, checkbox, dropdown or radio fields were found.</p>}
+      </section>}
       {mode === 'images' && sourceImages && <ExistingImageControls images={sourceImages.filter(image => image.page === currentPage)}
         changes={images} disabled={busy} selected={selectedImage} onSelect={setSelectedImage}
         onRemove={id => updateImage(id, { kind: 'remove' })} onRestore={id => updateImage(id)} onReplace={(file, id) => void upload(file, id)}/>}
@@ -284,7 +340,7 @@ export default function PdfEditor({file}: {file: File}) {
       <button type="button" onClick={()=>change(items.filter(entry=>entry.id!==item.id))}>{item.kind === 'form-field' ? 'Remove field' : 'Remove overlay'} {index+1}</button>
     </fieldset>)}
     <p className="inline-help">Processing stays on this device. Undo and redo retain the last 20 changes until you clear files or switch tools. Later overlays are drawn on top of earlier ones.</p>
-    <button className="primary-button" disabled={busy||!count||(!items.length&&!Object.keys(text).length&&!Object.keys(images).length)} onClick={save}>{busy?'Preparing preview…':'Preview edited PDF'}</button>
+    <button className="primary-button" disabled={busy||!count||(!items.length&&!Object.keys(text).length&&!Object.keys(images).length&&!formValues.size)} onClick={save}>{busy?'Preparing preview…':'Preview edited PDF'}</button>
     {busy&&<button className="text-button" onClick={()=>{invalidate();setError('Processing cancelled.');}}>Cancel editing</button>}
     {preview&&<PdfPreview file={preview}/>}
     {output&&<><p role="status">Edited PDF verified. Review the preview before downloading.</p><a className="primary-button" href={output} download="paperkit-edited.pdf">Download edited PDF</a></>}

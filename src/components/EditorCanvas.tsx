@@ -9,10 +9,15 @@ import type { TextMarkupKind, TextMarkupQuad } from '../utils/pdfTextMarkup';
 import FreehandLayer from './FreehandLayer';
 import type { FreehandStroke } from '../utils/editorMarkup';
 import { transformEditorBox, type EditorBox } from '../utils/editorGeometry';
+import type { FormValueChanges } from '../utils/pdfFormValues';
 import { RESOURCE_LIMITS } from '../utils/resourceLimits';
 GlobalWorkerOptions.workerSrc = workerUrl;
 
 type Props = {
+  formValues: FormValueChanges;
+  formFields: ReadonlySet<string> | null;
+  selectedFormField: string;
+  onSelectFormField: (name: string) => void;
   annotateText: boolean;
   onApplyTextMarkup: (kind: TextMarkupKind, quads: TextMarkupQuad[]) => void;
   drawFreehand: boolean;
@@ -23,14 +28,16 @@ type Props = {
   selectedImage?: string;
   onSelectImage: (id: string) => void;
   text: ExistingTextChanges; textBytes?: Uint8Array; textRuns: ExistingTextRun[] | null; selectedText?: string; onSelectText: (run: ExistingTextRun) => void; file: File; items: EditorItem[]; page: number; selected: number | null; disabled: boolean; onSelect: (id: number) => void; onChange: (id: number, box: EditorBox) => void; onDelete: (id: number) => void };
+type FormWidget = { id: string; name: string; box: EditorBox };
 type PlacedItem = Exclude<EditorItem, { kind: 'text-markup' }>;
 type Gesture = { id: number; pointer: number; x: number; y: number; width: number; height: number; box: EditorBox; resize: boolean };
 
-export default function EditorCanvas({ file, items, page, selected, disabled, onSelect, onChange, onDelete, text, textBytes, textRuns, selectedText, onSelectText, imageChanges, sourceImages, selectedImage, onSelectImage, drawFreehand, onDrawFreehand, onCancelFreehand, annotateText, onApplyTextMarkup }: Props) {
+export default function EditorCanvas({ file, items, page, selected, disabled, onSelect, onChange, onDelete, text, textBytes, textRuns, selectedText, onSelectText, imageChanges, sourceImages, selectedImage, onSelectImage, drawFreehand, onDrawFreehand, onCancelFreehand, annotateText, onApplyTextMarkup, formValues, formFields, selectedFormField, onSelectFormField }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
   const [draft, setDraft] = useState<{ id: number; box: EditorBox } | null>(null);
+  const [formWidgets, setFormWidgets] = useState<{ file: File; page: number; widgets: FormWidget[] }>();
   const [ready, setReady] = useState(false);
   const [textLayer, setTextLayer] = useState<EditorTextLayer | null>(null);
   const textLayerSource = useRef<{ file: File; page: number; text: ExistingTextChanges; overlays: string }>();
@@ -62,8 +69,8 @@ export default function EditorCanvas({ file, items, page, selected, disabled, on
         let data = new Uint8Array(await replaceExistingImages(base, imageChanges, active));
         active();
         let warning = '';
-        if (items.length) {
-          try { data = new Uint8Array(await editPdf(data, items, active)); }
+        if (items.length || formValues.size) {
+          try { data = new Uint8Array(await editPdf(data, items, active, formValues)); }
           catch (error) { active(); warning = error instanceof Error ? error.message : 'Complete the object properties to preview edits.'; }
         }
         active();
@@ -93,12 +100,29 @@ export default function EditorCanvas({ file, items, page, selected, disabled, on
           textLayerSource.current = { file, page, text, overlays: textOverlays };
           setTextLayer({ element, spans: selectionLayer.textDivs, width: right - left, height: top - bottom, rotation: natural.rotation, page });
         }
-        setMessage(warning ? `Showing the page without overlays. ${warning}` : 'Preview includes current edits. Selection outlines are not exported.');
+        if (formFields) {
+          const annotations = await pdfPage.getAnnotations({ intent: 'display' });
+          active();
+          const widgets: FormWidget[] = [];
+          for (const annotation of annotations) {
+            if (annotation.subtype !== 'Widget' || annotation.hidden || !formFields.has(annotation.fieldName) || !annotation.rect) continue;
+            const [x1, y1, x2, y2] = natural.convertToViewportRectangle(annotation.rect);
+            if (![x1, y1, x2, y2].every(Number.isFinite)) continue;
+            const left = Math.max(0, Math.min(x1, x2)), top = Math.max(0, Math.min(y1, y2));
+            const right = Math.min(natural.width, Math.max(x1, x2)), bottom = Math.min(natural.height, Math.max(y1, y2));
+            if (right <= left || bottom <= top) continue;
+            widgets.push({ id: annotation.id, name: annotation.fieldName,
+              box: { x: left / natural.width * 100, y: top / natural.height * 100,
+                width: (right - left) / natural.width * 100, height: (bottom - top) / natural.height * 100 } });
+          }
+          setFormWidgets({ file, page, widgets });
+        }
+        setMessage(warning ? `Showing the page without pending editor changes. ${warning}` : 'Preview includes current edits. Selection outlines are not exported.');
       } catch { if (!stopped) setMessage('Page preview unavailable. Check the document and object properties.'); }
       finally { await task?.destroy().catch(() => {}); }
     }
     return () => { stopped = true; clearTimeout(timer); render?.cancel(); selectionLayer?.cancel(); void task?.destroy().catch(() => {}); };
-  }, [file, items, page, text, textBytes, imageChanges, annotateText, textOverlays]);
+  }, [file, items, page, text, textBytes, imageChanges, annotateText, textOverlays, formValues, formFields]);
   function boxFor(item: PlacedItem): EditorBox { return item.kind === 'comment' ? { ...item, ...noteSize } : item; }
   function start(event: PointerEvent<HTMLButtonElement>, item: PlacedItem, resize = false) {
     if (disabled || !ready || event.button !== 0 || !sheet.current) return;
@@ -138,7 +162,11 @@ export default function EditorCanvas({ file, items, page, selected, disabled, on
         style={{ left: `${image.box.x}%`, top: `${image.box.y}%`, width: `${image.box.width}%`, height: `${image.box.height}%` }}>
         <span>{index + 1}</span>
       </button>)}
-      {ready && !textRuns && !sourceImages && !drawFreehand && !annotateText && items.map((item, index) => {
+      {ready && formFields && formWidgets?.file === file && formWidgets.page === page && formWidgets.widgets.map(({ id, name, box }) =>
+        <button key={id} type="button" className="editor-form-hit" disabled={disabled} aria-label={`Fill field: ${name}`}
+          aria-pressed={selectedFormField === name} onClick={() => onSelectFormField(name)}
+          style={{ left: `${box.x}%`, top: `${box.y}%`, width: `${box.width}%`, height: `${box.height}%` }}/>)}
+      {ready && !textRuns && !sourceImages && !formFields && !drawFreehand && !annotateText && items.map((item, index) => {
         if (item.kind === 'text-markup' || item.page !== page) return null;
         const number = index + 1;
         const label = item.kind === 'form-field' ? `form field ${number}` : `overlay ${number}`;
@@ -163,6 +191,6 @@ export default function EditorCanvas({ file, items, page, selected, disabled, on
     </div>
     {annotateText && !disabled && textLayer?.page === page && sheet.current &&
       <EditorTextMarkup sheet={sheet.current} layer={textLayer} onApply={onApplyTextMarkup}/>}
-    {!annotateText && <p className="inline-help">{textRuns ? 'Select an outlined text run to edit it.' : sourceImages ? 'Select an outlined image to edit it.' : drawFreehand ? 'Drag on the page to draw a stroke. Press Escape to exit freehand drawing.' : 'Select an added object to move it. Drag its corner to resize, or use arrow keys (Shift for larger steps). Delete removes the selected object; Escape cancels a drag. Numeric properties below provide exact placement.'}</p>}
+    {!annotateText && <p className="inline-help">{textRuns ? 'Select an outlined text run to edit it.' : sourceImages ? 'Select an outlined image to edit it.' : formFields ? 'Choose an outlined form field or select one from the list below.' : drawFreehand ? 'Drag on the page to draw a stroke. Press Escape to exit freehand drawing.' : 'Select an added object to move it. Drag its corner to resize, or use arrow keys (Shift for larger steps). Delete removes the selected object; Escape cancels a drag. Numeric properties below provide exact placement.'}</p>}
   </section>;
 }
