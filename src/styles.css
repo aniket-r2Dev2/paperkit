@@ -149,3 +149,8 @@ input::placeholder,textarea::placeholder { color: var(--muted); opacity: 1; font
 .editor-freehand-layer:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
 .editor-freehand-draft { width: 100%; height: 100%; pointer-events: none; }
 .editor-freehand-draft polyline { fill: none; stroke: #1956b5; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; }
+
+.editor-text-markup-host { position: absolute; inset: 0; z-index: 1; overflow: clip; }
+.editor-pdf-text-layer { position: absolute; top: 0; left: 0; --scale-factor: 1; text-align: initial; line-height: 1; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; user-select: text; }
+.editor-pdf-text-layer :is(span, br) { position: absolute; color: transparent; white-space: pre; cursor: text; transform-origin: 0 0; }
+.editor-pdf-text-layer ::selection { background: #3975d952; color: transparent; }

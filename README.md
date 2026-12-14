@@ -104,6 +104,8 @@ Choose one PDF and type, draw, or upload a PNG/JPEG signature. Select a page and
 
 In **Add text & images**, choose **Draw freehand** and drag on the page with a mouse, pen, or touch. Each stroke is one undo step. Select it to move, resize, recolor, or delete it. Use **Add line** or **Add arrow** for directional straight marks, **Add underline** to mark the bottom of a box, and **Fill shape** to set a rectangle or ellipse’s interior color.
 
+Use **Mark up selected text**, select a visible passage, and choose **Highlight selection**, **Underline selection**, or **Strike through selection**. PaperKit exports each mark as an editable PDF annotation. Text selections can span lines on the same page and support right-angle text orientations. Scanned pages need a text layer.
+
 **Add whiteout** places an opaque white rectangle on the page. Covered content remains in the PDF and can still be recovered. Use a dedicated redaction tool for sensitive information.
 
 ## Edit existing PDF images

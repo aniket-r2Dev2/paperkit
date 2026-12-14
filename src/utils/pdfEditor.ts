@@ -2,10 +2,12 @@ import { PDFDocument, StandardFonts, degrees, rgb, PDFString, PDFHexString, PDFN
 import { addEditorFormField, type EditorFormField } from './editorFormFields';
 import { validatePageCount, validateOutputSize } from './resourceLimits';
 import { drawEditorMarkup, type MarkupStyle } from './editorMarkup';
+import { addPdfTextMarkup, type TextMarkup } from './pdfTextMarkup';
+import type { EditorBox } from './editorGeometry';
 export type { MarkupKind, MarkupStyle } from './editorMarkup';
-export type EditorItem = { id: number; page: number; x: number; y: number; width: number; height: number } & (
+export type EditorItem = { id: number; page: number } & (TextMarkup | (EditorBox & (
   { kind: 'text'; text: string; fontFamily?: 'Helvetica' | 'Times' | 'Courier'; bold?: boolean; italic?: boolean; fontSize?: number; textColor?: string } | { kind: 'image'; bytes: Uint8Array; format: 'png' | 'jpg' } | MarkupStyle | { kind: 'web-link'; url: string } | { kind: 'page-link'; destination: number } | { kind: 'comment'; text: string; author: string } | EditorFormField
-);
+)));
 export function validateLinkUrl(value: string): string {
   if(value.length>2048||/[\u0000-\u0020\u007f]/.test(value))throw new Error('Enter an HTTP or HTTPS URL without spaces, control characters or credentials (up to 2048 characters).');
   let url:URL;
@@ -19,7 +21,7 @@ export function linkRectangle(box:ReturnType<typeof placement>):number[]{
   const corners=[[0,0],[box.width,0],[0,box.height],[box.width,box.height]].map(([x,y])=>[box.x+x*Math.cos(angle)-y*Math.sin(angle),box.y+x*Math.sin(angle)+y*Math.cos(angle)]);
   return [Math.min(...corners.map(p=>p[0])),Math.min(...corners.map(p=>p[1])),Math.max(...corners.map(p=>p[0])),Math.max(...corners.map(p=>p[1]))];
 }
-export function placement(page: PDFPage, item: EditorItem) {
+export function placement(page: PDFPage, item: EditorBox) {
   const {x,y,width,height}=item;
   if (![x,y,width,height].every(Number.isFinite)||x<0||y<0||width<=0||height<=0||x+width>100||y+height>100) throw new Error('Keep each overlay inside the page, with a positive width and height.');
   const crop=page.getCropBox(),media=page.getMediaBox();
@@ -34,7 +36,7 @@ export function placement(page: PDFPage, item: EditorItem) {
   return {x:left+w*px,y:bottom+h*py,width:(angle%180?h:w)*width/100,height:(angle%180?w:h)*height/100,rotate:degrees(angle)};
 }
 // Sticky-note icons have a fixed 22 pt footprint, independent of text length.
-export function commentPlacement(page: PDFPage, item: EditorItem) {
+export function commentPlacement(page: PDFPage, item: EditorBox) {
   const visible=placement(page,{...item,x:0,y:0,width:100,height:100});
   return placement(page,{...item,width:2200/visible.width,height:2200/visible.height});
 }
@@ -55,10 +57,17 @@ export async function editPdf(source: Uint8Array, items: EditorItem[], active:()
   const formFont = form && await pdf.embedFont(StandardFonts.Helvetica);
   const fieldChecks: { page: number; verify: ReturnType<typeof addEditorFormField> }[] = [];
 
+  const markupChecks: { page: number; verify: ReturnType<typeof addPdfTextMarkup> }[] = [];
   for(const item of items){
     active();
     if(!Number.isInteger(item.page)||item.page<1||item.page>count)throw new Error(`Choose a page from 1 to ${count}.`);
-    const page=pdf.getPage(item.page-1),box=item.kind==='comment'?commentPlacement(page,item):placement(page,item);
+    const page = pdf.getPage(item.page - 1);
+    if (item.kind === 'text-markup') {
+      const pageBox = placement(page, { x: 0, y: 0, width: 100, height: 100 });
+      markupChecks.push({ page: item.page, verify: addPdfTextMarkup(page, pageBox, item) });
+      continue;
+    }
+    const box = item.kind === 'comment' ? commentPlacement(page, item) : placement(page, item);
     if(item.kind==='form-field'){
       if (!form || !formFont) throw new Error('Could not initialize form authoring.');
       fieldChecks.push({ page: item.page, verify: addEditorFormField(form, page, box, item, formFont, names) });
@@ -128,6 +137,10 @@ export async function editPdf(source: Uint8Array, items: EditorItem[], active:()
       active();
       verify(outputForm, verified.getPage(page - 1));
     }
+  }
+  for (const { page, verify } of markupChecks) {
+    active();
+    verify(verified.getPage(page - 1));
   }
   return bytes;
 }

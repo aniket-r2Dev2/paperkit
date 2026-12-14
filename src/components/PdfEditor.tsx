@@ -8,6 +8,7 @@ import ExistingImageControls from './ExistingImageControls';
 import { readExistingImages, replaceExistingImages, type ExistingImage, type ExistingImageChanges } from '../utils/pdfExistingImages';
 import ExistingTextControls from './ExistingTextControls';
 import { readExistingText, replaceExistingText, type ExistingTextChanges, type ExistingTextRun } from '../utils/pdfExistingText';
+import { textMarkupKinds, type TextMarkupKind, type TextMarkupQuad } from '../utils/pdfTextMarkup';
 import { editPdf, type EditorItem } from '../utils/pdfEditor';
 import { markupLabels, strokeDirections, type FreehandStroke, type MarkupKind, type StrokeDirection } from '../utils/editorMarkup';
 import { validateFileSignatures } from '../utils/fileValidation';
@@ -22,7 +23,7 @@ export default function PdfEditor({file}: {file: File}) {
   const [history,setHistory]=useState<EditSession[]>([]);
   const [future,setFuture]=useState<EditSession[]>([]);
   const [runs, setRuns] = useState<ExistingTextRun[] | null>(null);
-  const [mode, setMode] = useState<'objects' | 'text' | 'images' | 'freehand'>('objects');
+  const [mode, setMode] = useState<'objects' | 'text' | 'images' | 'freehand' | 'annotate'>('objects');
   const [sourceImages, setSourceImages] = useState<ExistingImage[] | null>(null);
   const [selectedImage, setSelectedImage] = useState<string>();
   const [selectedText, setSelectedText] = useState<string>();
@@ -139,6 +140,12 @@ export default function PdfEditor({file}: {file: File}) {
     setMode('objects');
     setSelected(position.id);
   }
+  function addTextMarkup(markup: TextMarkupKind, quads: TextMarkupQuad[]) {
+    if (items.length >= 50) return;
+    const id = ++sequence.current;
+    change([...items, { id, page: currentPage, kind: 'text-markup', markup, quads }]);
+    setSelected(id);
+  }
   function addFreehand(stroke: FreehandStroke) {
     const position = base();
     change([...items, { ...position, ...stroke, kind: 'freehand', color: '#1956b5', opacity: 1, thickness: 2 }]);
@@ -162,7 +169,7 @@ export default function PdfEditor({file}: {file: File}) {
     setSelected(position.id);
   }
   function duplicateSelected() {
-    if (!selectedItem) return;
+    if (!selectedItem || selectedItem.kind === 'text-markup') return;
     const id = ++sequence.current;
     const copy = selectedItem.kind === 'form-field'
       ? { ...selectedItem, id, fieldName: `Field ${id}` }
@@ -215,6 +222,8 @@ export default function PdfEditor({file}: {file: File}) {
     <div className="option-row">
       {(['rectangle', 'ellipse', 'highlight', 'strike', 'underline', 'line', 'arrow', 'whiteout'] as const).map(kind =>
         <button key={kind} type="button" disabled={!count || busy || items.length >= 50} onClick={() => addMarkup(kind)}>Add {markupLabels[kind].toLowerCase()}</button>)}
+      <button type="button" disabled={!count || busy || items.length >= 50} aria-pressed={mode === 'annotate'}
+        onClick={() => setMode(mode === 'annotate' ? 'objects' : 'annotate')}>Mark up selected text</button>
       <button type="button" disabled={!count || busy || items.length >= 50} aria-pressed={mode === 'freehand'}
         onClick={() => setMode(mode === 'freehand' ? 'objects' : 'freehand')}>Draw freehand</button>
     </div>
@@ -234,7 +243,8 @@ export default function PdfEditor({file}: {file: File}) {
     <p className="inline-help">Highlights use translucent color; strike-through runs through the center of its box. Underlines run along the bottom of their box. Position and size markup on the page or use the fields below.</p>
     {count>0&&<>
       <div className="editor-document-bar"><strong title={file.name}>{file.name}</strong><div className="option-row"><button type="button" disabled={currentPage<=1} onClick={()=>setCurrentPage(p=>p-1)}>Previous editing page</button><label>Editing page<select aria-label="Editing page" value={currentPage} onChange={e=>{setCurrentPage(Number(e.target.value));setSelected(null);}}>{Array.from({length:count},(_,i)=><option key={i+1} value={i+1}>{i+1} of {count}</option>)}</select></label><button type="button" disabled={currentPage>=count} onClick={()=>setCurrentPage(p=>p+1)}>Next editing page</button></div></div>
-      <EditorCanvas drawFreehand={mode === 'freehand'} onDrawFreehand={addFreehand} onCancelFreehand={() => setMode('objects')} file={file} items={items} page={currentPage} selected={selected} disabled={busy} onSelect={setSelected} onChange={update}
+      <EditorCanvas annotateText={mode === 'annotate' && items.length < 50} onApplyTextMarkup={addTextMarkup}
+        drawFreehand={mode === 'freehand'} onDrawFreehand={addFreehand} onCancelFreehand={() => setMode('objects')} file={file} items={items} page={currentPage} selected={selected} disabled={busy} onSelect={setSelected} onChange={update}
         text={text} textBytes={textBytes} textRuns={mode === 'text' ? runs : null} selectedText={selectedText} onSelectText={selectText}
         imageChanges={images} sourceImages={mode === 'images' ? sourceImages : null} selectedImage={selectedImage} onSelectImage={setSelectedImage}
         onDelete={id=>{change(items.filter(item=>item.id!==id));setSelected(null);}}/>
@@ -243,9 +253,13 @@ export default function PdfEditor({file}: {file: File}) {
         onRemove={id => updateImage(id, { kind: 'remove' })} onRestore={id => updateImage(id)} onReplace={(file, id) => void upload(file, id)}/>}
       {mode === 'text' && runs && <ExistingTextControls runs={runs} page={currentPage} changes={text} busy={busy}
         selected={runs.find(run=>run.id===selectedText && run.page===currentPage)} onSelect={selectText} onApply={(changes,message)=>void applyText(changes,message)}/>}
-      <div className="option-row"><span>{items.length} of 50 objects</span><button type="button" disabled={busy||!selectedItem||items.length>=50} onClick={duplicateSelected}>Duplicate selected object</button><button type="button" disabled={busy||!selectedItem} onClick={()=>{change(items.filter(item=>item.id!==selected));setSelected(null);}}>Delete selected object</button></div>
+      <div className="option-row"><span>{items.length} of 50 objects</span><button type="button" disabled={busy||!selectedItem||selectedItem.kind==='text-markup'||items.length>=50} onClick={duplicateSelected}>Duplicate selected object</button><button type="button" disabled={busy||!selectedItem} onClick={()=>{change(items.filter(item=>item.id!==selected));setSelected(null);}}>Delete selected object</button></div>
     </>}
-    {items.map((item,index)=><fieldset key={item.id} disabled={busy} className={selected===item.id?"editor-item is-selected":"editor-item"}><legend>{item.kind === 'form-field' ? `${editorFormFieldLabels[item.fieldType]} field ${index + 1}`
+    {items.map((item,index)=>item.kind === 'text-markup' ? <fieldset key={item.id} disabled={busy} className="editor-item">
+      <legend>{textMarkupKinds[item.markup].label} annotation {index + 1}</legend>
+      <button type="button" onClick={() => { setCurrentPage(item.page); setMode('annotate'); setSelected(item.id); }}>View annotation on page {item.page}</button>
+      <button type="button" onClick={() => change(items.filter(entry => entry.id !== item.id))}>Remove annotation {index + 1}</button>
+    </fieldset> : <fieldset key={item.id} disabled={busy} className={selected===item.id?"editor-item is-selected":"editor-item"}><legend>{item.kind === 'form-field' ? `${editorFormFieldLabels[item.fieldType]} field ${index + 1}`
         : `${({text:'Text',image:'Image',...markupLabels,'web-link':'Web link','page-link':'Page link',comment:'Comment'})[item.kind]} overlay ${index + 1}`}</legend>
       <button type="button" aria-pressed={selected===item.id} onClick={()=>{setSelected(item.id);if(item.page>=1&&item.page<=count)setCurrentPage(item.page);}}>Select object {index+1} on page</button>
       {item.kind === 'form-field' && <EditorFormControls field={item} onChange={values => update(item.id, values)}/>}
