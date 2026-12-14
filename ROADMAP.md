@@ -66,13 +66,14 @@ Priorities are provisional and may be reshuffled after validating libraries and 
 - [ ] Multiline and rich text overlays and Unicode fonts
 - [x] Opaque whiteout, freehand drawing, underline, directional lines and arrows, and filled shapes
 - [x] Highlight, underline and strike through selected PDF text as editable PDF annotations
-- [ ] Unified forms, signatures, existing links and comments on one document session, including email/phone links and repeat placement
+- [x] Fill supported existing AcroForm fields in the editor with shared undo/redo and verified, fillable export
+- [ ] Unify signatures, existing links and comments in the editor, including email/phone links and repeat placement
 - [x] Edit supported existing text and find/replace it across pages, with shared undo/redo and independently verified selectable output
 - [ ] Expand existing-text support to embedded and subset fonts, original-text formatting, wider replacements, complex layouts, links in search and matches spanning text runs
 - [x] Remove or replace supported images already drawn on a page, with shared undo/redo and verified export
 - [ ] Edit images inside nested PDF objects, support inline images and add stamps
 - [x] Create text, multiline text, checkbox, dropdown and radio fields with initial values, required flags and verified fillable export
-- [ ] Detect form fields, edit pre-existing field definitions, add signature boxes and configure tab order
+- [ ] Edit pre-existing field definitions, add signature boxes and configure tab order
 - [ ] Add blank documents and page insertion, attachment management, and opt-in cloud import/export and fill-and-sign sharing
 
 ## Milestone 3 — Editing, scans and advanced organization (P2)

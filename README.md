@@ -148,6 +148,8 @@ Supports one PDF up to 50 MB and 500 pages, with a 120-second timeout and cancel
 
 ## Text and image editor
 
+Choose **Fill existing form fields** to fill text, multiline text, checkboxes, dropdowns and radio groups already in a standard AcroForm. Select an outlined widget on the current page or choose a field from the document list, then apply its value. Filling shares undo and redo with other edits. The editor verifies the exported field values and appearances, and the downloaded fields remain interactive. Read-only and unsupported fields are preserved. Form text uses characters supported by Helvetica.
+
 Add up to 50 text or PNG/JPEG overlays across a PDF. Set each overlay’s page, left/top position and width/height using keyboard-accessible percentage fields; remove overlays or undo the last 20 changes. Later overlays appear above earlier ones. Text is a single line of up to 200 Western European characters in Helvetica, automatically fitted to its box between 6 and 144 pt. Images retain their proportions within the chosen box, anchored at its lower-left, and are limited to 2 MB and 4 megapixels each.
 
 Preview edited PDF renders the actual exported file; edits revoke the prior download and discard that preview. Processing stays local. Clear all or switching tools releases the editing state and undo history. Supports unencrypted PDFs up to 50 MB and 500 pages. Editing invalidates digital signatures. Use a dedicated redaction tool to remove sensitive data. Standalone existing comments can be edited with Edit PDF comments, and existing link destinations with Edit PDF links.

@@ -154,3 +154,8 @@ input::placeholder,textarea::placeholder { color: var(--muted); opacity: 1; font
 .editor-pdf-text-layer { position: absolute; top: 0; left: 0; --scale-factor: 1; text-align: initial; line-height: 1; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; user-select: text; }
 .editor-pdf-text-layer :is(span, br) { position: absolute; color: transparent; white-space: pre; cursor: text; transform-origin: 0 0; }
 .editor-pdf-text-layer ::selection { background: #3975d952; color: transparent; }
+
+.editor-form-hit { position: absolute; min-width: 0; min-height: 0; padding: 0; border: 1px dashed #0756a8; border-radius: 2px; background: #1976d21a; }
+.editor-form-hit:hover, .editor-form-hit[aria-pressed="true"] { outline: 2px solid #0756a8; }
+.editor-fill-value input[type=checkbox] { width: auto; }
+.editor-fill-value textarea { max-width: 100%; }

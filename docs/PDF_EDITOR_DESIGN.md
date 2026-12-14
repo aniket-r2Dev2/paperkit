@@ -30,7 +30,7 @@ Reference: https://www.sejda.com/pdf-editor (reviewed 6 December 2026). The comp
 | Whiteout | Opaque white cover over page content, with the original content retained in the PDF | Permanent redaction requires its own workflow |
 | Links | Add web/page links; separate existing-link editor | Unified link selection; email/phone actions, repeat placement |
 | Comments | Add notes; separate standalone-note editor | Unified comment sidebar; replies, popups, rich text |
-| Forms | Create text, multiline text, checkbox, dropdown and radio fields in the editor. Fill these fields with the separate form tool. | Edit pre-existing field definitions, field detection, tab order and signature boxes in the editor |
+| Forms | Create and fill text, multiline text, checkbox, dropdown and radio fields in the editor. Select existing widgets on the page or from the field list. | Edit pre-existing field definitions, tab order and signature boxes in the editor |
 | Signatures | Separate type/draw/upload | Unified placement, multiple signatures, optional camera capture |
 | Page operations | Separate organize, crop, rotate, merge tools | Shared document transaction model and history |
 | Document creation | File input | Blank document, insert pages, attachments |
@@ -56,7 +56,7 @@ Image editing targets individual image draws in a page’s content stream. Repla
 
 ## Fillable form fields
 
-New fields use the canvas, placement controls and shared undo history. The export keeps them as interactive AcroForm widgets and verifies their type, names, selected values and page placement after reopening the file. Field names are flat and unique. Radio groups place one button and a visible label per choice. Users can fill the resulting PDF in a compatible viewer or use PaperKit’s Fill PDF Form tool.
+New fields use the canvas, placement controls and shared undo history. The export keeps them as interactive AcroForm widgets and verifies their type, names, selected values and page placement after reopening the file. Field names are flat and unique. Radio groups place one button and a visible label per choice. Users can fill the resulting PDF in the editor, in a compatible viewer or with PaperKit’s separate Fill PDF Form tool. In the editor, only changed existing fields receive new appearances, and each applied value participates in the common undo history.
 
 ## Architecture and safeguards
 

@@ -3,6 +3,7 @@ import { addEditorFormField, type EditorFormField } from './editorFormFields';
 import { validatePageCount, validateOutputSize } from './resourceLimits';
 import { drawEditorMarkup, type MarkupStyle } from './editorMarkup';
 import { addPdfTextMarkup, type TextMarkup } from './pdfTextMarkup';
+import { setFillableValue, verifyFillableValues, type FormValueChanges } from './pdfFormValues';
 import type { EditorBox } from './editorGeometry';
 export type { MarkupKind, MarkupStyle } from './editorMarkup';
 export type EditorItem = { id: number; page: number } & (TextMarkup | (EditorBox & (
@@ -40,21 +41,28 @@ export function commentPlacement(page: PDFPage, item: EditorBox) {
   const visible=placement(page,{...item,x:0,y:0,width:100,height:100});
   return placement(page,{...item,width:2200/visible.width,height:2200/visible.height});
 }
-export async function editPdf(source: Uint8Array, items: EditorItem[], active:()=>void=()=>{}) {
-  if(!items.length||items.length>50)throw new Error('Add between 1 and 50 editor objects.');
+export async function editPdf(source: Uint8Array, items: EditorItem[], active:()=>void=()=>{}, formValues?: FormValueChanges) {
+  if (items.length > 50 || (!items.length && !formValues?.size)) throw new Error('Add between 1 and 50 editor objects or fill an existing field.');
   const pdf=await PDFDocument.load(source,{updateMetadata:false});active();
   const count=pdf.getPageCount();const limit=validatePageCount(count);if(limit)throw new Error(limit);
 
   const addedFields = items.filter(item => item.kind === 'form-field').length;
-  if (addedFields && pdf.catalog.getAcroForm()?.dict.has(PDFName.of('XFA'))) {
+  const editsForm = addedFields > 0 || Boolean(formValues?.size);
+  if (editsForm && pdf.catalog.getAcroForm()?.dict.has(PDFName.of('XFA'))) {
     throw new Error('XFA forms are unsupported. Choose a standard PDF.');
   }
-  const form = addedFields ? pdf.getForm() : undefined;
+  const form = editsForm ? pdf.getForm() : undefined;
   const existingFields = form?.getFields() ?? [];
   if (existingFields.length + addedFields > 200) throw new Error('The resulting PDF can contain up to 200 form fields.');
   // New field names are flat. Reserve roots of nested existing fields as well.
   const names = new Set(existingFields.map(field => field.getName().split('.')[0]));
   const formFont = form && await pdf.embedFont(StandardFonts.Helvetica);
+  if (form && formFont && formValues) {
+    for (const [name, value] of formValues) {
+      active();
+      setFillableValue(form.getField(name), value, formFont);
+    }
+  }
   const fieldChecks: { page: number; verify: ReturnType<typeof addEditorFormField> }[] = [];
 
   const markupChecks: { page: number; verify: ReturnType<typeof addPdfTextMarkup> }[] = [];
@@ -133,6 +141,7 @@ export async function editPdf(source: Uint8Array, items: EditorItem[], active:()
   if (form) {
     const outputForm = verified.getForm();
     if (outputForm.getFields().length !== existingFields.length + addedFields) throw new Error('Form export verification found a changed field count.');
+    if (formValues?.size) verifyFillableValues(outputForm, formValues);
     for (const { page, verify } of fieldChecks) {
       active();
       verify(outputForm, verified.getPage(page - 1));
