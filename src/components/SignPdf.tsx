@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { PDFDocument, degrees } from 'pdf-lib';
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import SignatureCapture from './SignatureCapture';
 import { validateFileSignatures } from '../utils/fileValidation';
 import { RESOURCE_LIMITS, validatePageCount, validateOutputSize } from '../utils/resourceLimits';
 
@@ -9,12 +10,9 @@ GlobalWorkerOptions.workerSrc = workerUrl;
 
 export default function SignPdf({file}: {file: File}) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const pad = useRef<HTMLCanvasElement>(null);
   const job = useRef(0);
-  const drawing = useRef(false);
   const [pageNumber,setPageNumber] = useState(1);
   const [count,setCount] = useState(0);
-  const [name,setName] = useState('');
   const [signature,setSignature] = useState('');
   const [x,setX] = useState(10);
   const [y,setY] = useState(70);
@@ -56,31 +54,6 @@ export default function SignPdf({file}: {file: File}) {
     return()=>{stopped=true;void task?.destroy();};
   },[file,pageNumber]);
   function changed(){job.current++;setOutput('');setBusy(false);}
-  function typeSignature(value:string){
-    changed();setName(value);
-    const image=document.createElement('canvas');image.width=600;image.height=160;
-    const context=image.getContext('2d')!;
-    context.font='italic 64px Georgia';context.fillStyle='#142337';
-    context.fillText(value,10,105,580);
-    setSignature(value.trim()?image.toDataURL('image/png'):'');
-  }
-  async function upload(file:File|undefined){
-    changed();setSignature('');setName('');
-    if(!file)return;
-    const id=job.current;
-    try{
-      if(file.size>2*1024*1024||!['image/png','image/jpeg'].includes(file.type)||await validateFileSignatures([file]))throw new Error();
-      const bitmap=await createImageBitmap(file);
-      try{
-        if(bitmap.width*bitmap.height>4_000_000)throw new Error();
-        const image=document.createElement('canvas');
-        image.width=600;image.height=160;
-        const scale=Math.min(600/bitmap.width,160/bitmap.height);
-        image.getContext('2d')!.drawImage(bitmap,0,0,bitmap.width*scale,bitmap.height*scale);
-        if(job.current===id)setSignature(image.toDataURL('image/png'));
-      }finally{bitmap.close();}
-    }catch{if(job.current===id)setMessage('Choose a PNG or JPEG signature under 2 MB and 4 megapixels.');}
-  }
   async function save(){
     changed();const id=job.current;setBusy(true);
     const deadline=Date.now()+RESOURCE_LIMITS.processingTimeoutMs;
@@ -113,14 +86,7 @@ export default function SignPdf({file}: {file: File}) {
   }
   return <section aria-label="Sign PDF">
     <p role="status">{message}</p>
-    <div className="option-row"><label htmlFor="signature-name">Type signature</label><input id="signature-name" maxLength={80} value={name} onChange={e=>typeSignature(e.target.value)}/></div>
-    <label>Upload signature PNG or JPEG<input type="file" accept="image/png,image/jpeg" onChange={e=>{void upload(e.target.files?.[0]);e.target.value='';}}/></label>
-    <p>Or draw your signature below.</p>
-    <canvas ref={pad} width={600} height={160} aria-label="Draw signature" style={{border:'1px solid #9ba8b5',maxWidth:'100%',touchAction:'none'}}
-      onPointerDown={e=>{changed();drawing.current=true;e.currentTarget.setPointerCapture(e.pointerId);const r=e.currentTarget.getBoundingClientRect();const c=e.currentTarget.getContext('2d')!;c.beginPath();c.moveTo((e.clientX-r.left)*600/r.width,(e.clientY-r.top)*160/r.height);}}
-      onPointerMove={e=>{if(!drawing.current)return;const r=e.currentTarget.getBoundingClientRect();const c=e.currentTarget.getContext('2d')!;c.lineWidth=3;c.lineCap='round';c.lineTo((e.clientX-r.left)*600/r.width,(e.clientY-r.top)*160/r.height);c.stroke();setSignature(e.currentTarget.toDataURL('image/png'));setName('');}}
-      onPointerUp={()=>{drawing.current=false;}} onPointerCancel={()=>{drawing.current=false;}}/>
-    <button className="text-button" onClick={()=>{changed();pad.current?.getContext('2d')?.clearRect(0,0,600,160);setSignature('');setName('');}}>Clear signature</button>
+    <SignatureCapture value={signature} onChange={next => { changed(); setSignature(next); }}/>
     <div className="option-row"><label htmlFor="sign-page">Page</label><input id="sign-page" type="number" min={1} max={count||1} value={pageNumber} onChange={e=>{changed();setPageNumber(Number(e.target.value));}}/></div>
     {([['Left',x,setX],['Top',y,setY],['Width',width,setWidth],['Height',height,setHeight]] as const).map(([label,value,setter])=><div className="option-row" key={label}><label htmlFor={'sign-'+label}>{label} (%)</label><input id={'sign-'+label} type="range" min={label==='Width'||label==='Height'?1:0} max={100} value={value} onChange={e=>{changed();setter(Number(e.target.value));}}/><span>{value}%</span></div>)}
     <div className="crop-sheet" hidden={!ready}>

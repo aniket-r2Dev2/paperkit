@@ -31,7 +31,7 @@ Reference: https://www.sejda.com/pdf-editor (reviewed 6 December 2026). The comp
 | Links | Add web/page links; separate existing-link editor | Unified link selection; email/phone actions, repeat placement |
 | Comments | Add notes; separate standalone-note editor | Unified comment sidebar; replies, popups, rich text |
 | Forms | Create and fill text, multiline text, checkbox, dropdown and radio fields in the editor. Select existing widgets on the page or from the field list. | Edit pre-existing field definitions, tab order and signature boxes in the editor |
-| Signatures | Separate type/draw/upload | Unified placement, multiple signatures, optional camera capture |
+| Signatures | Shared type/draw/upload, selectable placement and multiple visual signatures in the editor | Additional signature styles, optional camera capture |
 | Page operations | Separate organize, crop, rotate, merge tools | Shared document transaction model and history |
 | Document creation | File input | Blank document, insert pages, attachments |
 | Integrations | Local files only | Explicitly optional cloud import/export, public form sharing; requires a separate privacy/auth design |
