@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { PDFDocument } from 'pdf-lib';
 import PdfPreview from './PdfPreview';
 import EditorCanvas from './EditorCanvas';
+import SignatureCapture from './SignatureCapture';
 import EditorFormControls from './EditorFormControls';
 import EditorFillForm, { editorFormValueId } from './EditorFillForm';
 import { readFillableFields, type FillableField, type FormValue, type FormValueChanges } from '../utils/pdfFormValues';
@@ -25,7 +26,7 @@ export default function PdfEditor({file}: {file: File}) {
   const [history,setHistory]=useState<EditSession[]>([]);
   const [future,setFuture]=useState<EditSession[]>([]);
   const [runs, setRuns] = useState<ExistingTextRun[] | null>(null);
-  const [mode, setMode] = useState<'objects' | 'text' | 'images' | 'freehand' | 'annotate' | 'forms'>('objects');
+  const [mode, setMode] = useState<'objects' | 'text' | 'images' | 'freehand' | 'annotate' | 'forms' | 'signature'>('objects');
   const [sourceImages, setSourceImages] = useState<ExistingImage[] | null>(null);
   const [selectedImage, setSelectedImage] = useState<string>();
   const [selectedText, setSelectedText] = useState<string>();
@@ -34,6 +35,11 @@ export default function PdfEditor({file}: {file: File}) {
   const [fillableFields, setFillableFields] = useState<FillableField[] | null>(null);
   const [selectedField, setSelectedField] = useState('');
   const fillableNames = useMemo(() => fillableFields && new Set(fillableFields.map(field => field.name)), [fillableFields]);
+  const [showSignature, setShowSignature] = useState(false);
+  const [signature, setSignature] = useState('');
+  const signatureBytes = useMemo(() => signature
+    ? Uint8Array.from(atob(signature.split(',')[1]), character => character.charCodeAt(0))
+    : null, [signature]);
   const [newFieldType, setNewFieldType] = useState<EditorFormFieldType>('text');
   const [currentPage,setCurrentPage]=useState(1);
   const [selected,setSelected]=useState<number|null>(null);
@@ -47,7 +53,7 @@ export default function PdfEditor({file}: {file: File}) {
   useEffect(()=>{
     const id=++generation.current;
     setSession(emptySession);setRuns(null);setMode('objects');setSourceImages(null);setSelectedImage(undefined);setSelectedText(undefined);setTextMessage('');verifiedText.current=undefined;setHistory([]);setFuture([]);setCurrentPage(1);setSelected(null);setCount(0);setError('');setOutput('');setPreview(null);
-    setFillableFields(null);setSelectedField('');
+    setFillableFields(null);setSelectedField('');setShowSignature(false);setSignature('');
     async function read(){try{
       if(file.size>RESOURCE_LIMITS.maxFileBytes||!file.name.toLowerCase().endsWith('.pdf')||await validateFileSignatures([file]))throw new Error();
       const pdf=await PDFDocument.load(await file.arrayBuffer());
@@ -189,6 +195,17 @@ export default function PdfEditor({file}: {file: File}) {
     setMode('objects');
     setSelected(position.id);
   }
+  function addSignature(x: number, y: number) {
+    if (!signatureBytes || items.length >= 50 || busy || !count) return;
+    const position = {
+      ...base(), width: 40, height: 15,
+      x: Math.round(Math.max(0, Math.min(x, 60)) * 10) / 10,
+      y: Math.round(Math.max(0, Math.min(y, 85)) * 10) / 10,
+    };
+    change([...items, { ...position, kind: 'signature', bytes: signatureBytes }]);
+    setMode('objects');
+    setSelected(position.id);
+  }
   function addFormField() {
     const position = base();
     const fieldType = newFieldType;
@@ -249,7 +266,7 @@ export default function PdfEditor({file}: {file: File}) {
   const formField = fillableFields?.find(field => field.name === selectedField);
   const formValue = formField && (formValues.get(formField.name) ?? formField.value);
   return <section aria-label="Text and image editor" className="visual-editor">
-    <p>Edit supported text and images already in the PDF, or add text, images, shapes, highlights, strike-through, links, comments and fillable form fields. Markup is drawn into the page. Text editing is for document revisions. Use a dedicated redaction tool for sensitive information. Editing invalidates digital signatures.</p>
+    <p>Edit supported text and images already in the PDF, or add text, images, shapes, highlights, strike-through, links, comments, fillable form fields and signatures. Markup is drawn into the page. Text editing is for document revisions. Use a dedicated redaction tool for sensitive information. Editing invalidates digital signatures.</p>
     <p className="inline-help">Up to 50 editor objects. Text supports standard Helvetica, Times and Courier fonts, one line up to 200 characters. Use automatic fitting or choose 6–144 pt. Western European characters only. New image overlays retain their proportions inside the box. Coordinates are percentages from the visible page’s top-left. Preview shows the actual exported result.</p>
     {error&&<p role="alert">{error}</p>}
     {textMessage&&<p role="status">{textMessage}</p>}
@@ -277,6 +294,24 @@ export default function PdfEditor({file}: {file: File}) {
       </select></label>
       <button type="button" disabled={!count || busy || items.length >= 50} onClick={addFormField}>Add form field</button>
     </div>
+    <div className="option-row">
+      <button type="button" disabled={!count || busy} aria-expanded={showSignature} onClick={() => {
+        if (showSignature) {
+          setSignature('');
+          if (mode === 'signature') setMode('objects');
+        }
+        setShowSignature(!showSignature);
+      }}>Add signature</button>
+    </div>
+    {showSignature && <section className="editor-signature" aria-label="Create signature">
+      <SignatureCapture value={signature} onChange={next => {
+        setSignature(next);
+        if (!next && mode === 'signature') setMode('objects');
+      }} disabled={busy} showPreview/>
+      <p className="inline-help">Place the signature on the current page, then drag or resize it. Add it again to sign another page. The exported signature is a visual image without certificate verification.</p>
+      <button type="button" className="primary-button" disabled={busy || !count || !signatureBytes || items.length >= 50}
+        aria-pressed={mode === 'signature'} onClick={() => setMode(mode === 'signature' ? 'objects' : 'signature')}>Place signature on page</button>
+    </section>}
     {items.some(item => item.kind === 'form-field') &&
       <p className="inline-help">Name and position the new fields. Enter initial values or choices below. You can fill the exported fields in a PDF viewer.</p>}
     <p className="inline-help">Comments are editable sticky notes in supporting PDF viewers. Enter up to 2000 characters and an optional author. The 22 pt note icon must fit inside the page. The canvas preview does not display comment icons or text; open the download in a PDF viewer to review them. Existing comments are preserved; use Edit PDF comments to change supported standalone notes.</p>
@@ -284,7 +319,8 @@ export default function PdfEditor({file}: {file: File}) {
     <p className="inline-help">Highlights use translucent color; strike-through runs through the center of its box. Underlines run along the bottom of their box. Position and size markup on the page or use the fields below.</p>
     {count>0&&<>
       <div className="editor-document-bar"><strong title={file.name}>{file.name}</strong><div className="option-row"><button type="button" disabled={currentPage<=1} onClick={()=>setCurrentPage(p=>p-1)}>Previous editing page</button><label>Editing page<select aria-label="Editing page" value={currentPage} onChange={e=>{setCurrentPage(Number(e.target.value));setSelected(null);}}>{Array.from({length:count},(_,i)=><option key={i+1} value={i+1}>{i+1} of {count}</option>)}</select></label><button type="button" disabled={currentPage>=count} onClick={()=>setCurrentPage(p=>p+1)}>Next editing page</button></div></div>
-      <EditorCanvas annotateText={mode === 'annotate' && items.length < 50} onApplyTextMarkup={addTextMarkup}
+      <EditorCanvas onPlaceSignature={mode === 'signature' && signatureBytes ? addSignature : undefined}
+        onCancelSignature={() => setMode('objects')} annotateText={mode === 'annotate' && items.length < 50} onApplyTextMarkup={addTextMarkup}
         drawFreehand={mode === 'freehand'} onDrawFreehand={addFreehand} onCancelFreehand={() => setMode('objects')} file={file} items={items} page={currentPage} selected={selected} disabled={busy} onSelect={setSelected} onChange={update}
         text={text} textBytes={textBytes} textRuns={mode === 'text' ? runs : null} selectedText={selectedText} onSelectText={selectText}
         imageChanges={images} sourceImages={mode === 'images' ? sourceImages : null} selectedImage={selectedImage} onSelectImage={setSelectedImage}
@@ -316,7 +352,7 @@ export default function PdfEditor({file}: {file: File}) {
       <button type="button" onClick={() => { setCurrentPage(item.page); setMode('annotate'); setSelected(item.id); }}>View annotation on page {item.page}</button>
       <button type="button" onClick={() => change(items.filter(entry => entry.id !== item.id))}>Remove annotation {index + 1}</button>
     </fieldset> : <fieldset key={item.id} disabled={busy} className={selected===item.id?"editor-item is-selected":"editor-item"}><legend>{item.kind === 'form-field' ? `${editorFormFieldLabels[item.fieldType]} field ${index + 1}`
-        : `${({text:'Text',image:'Image',...markupLabels,'web-link':'Web link','page-link':'Page link',comment:'Comment'})[item.kind]} overlay ${index + 1}`}</legend>
+        : `${({text:'Text',image:'Image',signature:'Signature',...markupLabels,'web-link':'Web link','page-link':'Page link',comment:'Comment'})[item.kind]} overlay ${index + 1}`}</legend>
       <button type="button" aria-pressed={selected===item.id} onClick={()=>{setSelected(item.id);if(item.page>=1&&item.page<=count)setCurrentPage(item.page);}}>Select object {index+1} on page</button>
       {item.kind === 'form-field' && <EditorFormControls field={item} onChange={values => update(item.id, values)}/>}
       {item.kind==='comment'&&<><label>Comment<textarea aria-label={`Overlay ${index+1} comment`} maxLength={2000} rows={4} value={item.text} onChange={e=>update(item.id,{text:e.target.value})}/></label><label>Author (optional)<input aria-label={`Overlay ${index+1} author`} maxLength={100} value={item.author} onChange={e=>update(item.id,{author:e.target.value})}/></label></>}
@@ -336,8 +372,8 @@ export default function PdfEditor({file}: {file: File}) {
         {item.fillColor !== undefined && <label>Fill color<input type="color" aria-label={`Overlay ${index + 1} fill color`} value={item.fillColor}
           onChange={event => update(item.id, { fillColor: event.target.value })}/></label>}
       </>}
-      {(['page','x','y','width','height'] as const).filter(key=>item.kind!=='comment'||(key!=='width'&&key!=='height')).map(key=><label key={key}>{({page:'Page',x:'Left (%)',y:'Top (%)',width:'Width (%)',height:'Height (%)'})[key]}<input aria-label={`${item.kind === 'form-field' ? 'Field' : 'Overlay'} ${index+1} ${key}`} type="number" min={key==='page'?1:key==='width'||key==='height'?0.1:0} max={key==='page'?count:100} step={key==='page'?1:0.1} value={item[key]} onChange={e=>update(item.id,{[key]:Number(e.target.value)})}/></label>)}
-      <button type="button" onClick={()=>change(items.filter(entry=>entry.id!==item.id))}>{item.kind === 'form-field' ? 'Remove field' : 'Remove overlay'} {index+1}</button>
+      {(['page','x','y','width','height'] as const).filter(key=>item.kind!=='comment'||(key!=='width'&&key!=='height')).map(key=><label key={key}>{({page:'Page',x:'Left (%)',y:'Top (%)',width:'Width (%)',height:'Height (%)'})[key]}<input aria-label={`${item.kind === 'form-field' ? 'Field' : item.kind === 'signature' ? 'Signature' : 'Overlay'} ${index+1} ${key}`} type="number" min={key==='page'?1:key==='width'||key==='height'?0.1:0} max={key==='page'?count:100} step={key==='page'?1:0.1} value={item[key]} onChange={e=>update(item.id,{[key]:Number(e.target.value)})}/></label>)}
+      <button type="button" onClick={()=>change(items.filter(entry=>entry.id!==item.id))}>{item.kind === 'form-field' ? 'Remove field' : item.kind === 'signature' ? 'Remove signature' : 'Remove overlay'} {index+1}</button>
     </fieldset>)}
     <p className="inline-help">Processing stays on this device. Undo and redo retain the last 20 changes until you clear files or switch tools. Later overlays are drawn on top of earlier ones.</p>
     <button className="primary-button" disabled={busy||!count||(!items.length&&!Object.keys(text).length&&!Object.keys(images).length&&!formValues.size)} onClick={save}>{busy?'Preparing preview…':'Preview edited PDF'}</button>

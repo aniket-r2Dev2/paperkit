@@ -67,7 +67,8 @@ Priorities are provisional and may be reshuffled after validating libraries and 
 - [x] Opaque whiteout, freehand drawing, underline, directional lines and arrows, and filled shapes
 - [x] Highlight, underline and strike through selected PDF text as editable PDF annotations
 - [x] Fill supported existing AcroForm fields in the editor with shared undo/redo and verified, fillable export
-- [ ] Unify signatures, existing links and comments in the editor, including email/phone links and repeat placement
+- [x] Type, draw, upload, place and repeat visual signatures in the editor with shared undo/redo
+- [ ] Unify existing links and comments in the editor, including email/phone links and repeat placement
 - [x] Edit supported existing text and find/replace it across pages, with shared undo/redo and independently verified selectable output
 - [ ] Expand existing-text support to embedded and subset fonts, original-text formatting, wider replacements, complex layouts, links in search and matches spanning text runs
 - [x] Remove or replace supported images already drawn on a page, with shared undo/redo and verified export

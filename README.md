@@ -148,6 +148,8 @@ Supports one PDF up to 50 MB and 500 pages, with a 120-second timeout and cancel
 
 ## Text and image editor
 
+Choose **Add signature** to type a name in a signature style, draw a signature, or upload a PNG or JPEG. Click **Place signature on page** and choose a position on the page. Use the keyboard or numeric controls for placement, movement and resizing. Place the same signature on other pages or create additional signatures. Signatures share the editor's undo, redo, duplicate and remove controls and export alongside form values and other edits. The saved visual signatures are embedded as images, with form fields remaining fillable.
+
 Choose **Fill existing form fields** to fill text, multiline text, checkboxes, dropdowns and radio groups already in a standard AcroForm. Select an outlined widget on the current page or choose a field from the document list, then apply its value. Filling shares undo and redo with other edits. The editor verifies the exported field values and appearances, and the downloaded fields remain interactive. Read-only and unsupported fields are preserved. Form text uses characters supported by Helvetica.
 
 Add up to 50 text or PNG/JPEG overlays across a PDF. Set each overlay’s page, left/top position and width/height using keyboard-accessible percentage fields; remove overlays or undo the last 20 changes. Later overlays appear above earlier ones. Text is a single line of up to 200 Western European characters in Helvetica, automatically fitted to its box between 6 and 144 pt. Images retain their proportions within the chosen box, anchored at its lower-left, and are limited to 2 MB and 4 megapixels each.

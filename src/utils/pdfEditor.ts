@@ -7,7 +7,7 @@ import { setFillableValue, verifyFillableValues, type FormValueChanges } from '.
 import type { EditorBox } from './editorGeometry';
 export type { MarkupKind, MarkupStyle } from './editorMarkup';
 export type EditorItem = { id: number; page: number } & (TextMarkup | (EditorBox & (
-  { kind: 'text'; text: string; fontFamily?: 'Helvetica' | 'Times' | 'Courier'; bold?: boolean; italic?: boolean; fontSize?: number; textColor?: string } | { kind: 'image'; bytes: Uint8Array; format: 'png' | 'jpg' } | MarkupStyle | { kind: 'web-link'; url: string } | { kind: 'page-link'; destination: number } | { kind: 'comment'; text: string; author: string } | EditorFormField
+  { kind: 'text'; text: string; fontFamily?: 'Helvetica' | 'Times' | 'Courier'; bold?: boolean; italic?: boolean; fontSize?: number; textColor?: string } | { kind: 'image'; bytes: Uint8Array; format: 'png' | 'jpg' } | { kind: 'signature'; bytes: Uint8Array } | MarkupStyle | { kind: 'web-link'; url: string } | { kind: 'page-link'; destination: number } | { kind: 'comment'; text: string; author: string } | EditorFormField
 )));
 export function validateLinkUrl(value: string): string {
   if(value.length>2048||/[\u0000-\u0020\u007f]/.test(value))throw new Error('Enter an HTTP or HTTPS URL without spaces, control characters or credentials (up to 2048 characters).');
@@ -110,9 +110,9 @@ export async function editPdf(source: Uint8Array, items: EditorItem[], active:()
       const descent=font.heightAtSize(size,{descender:true})-font.heightAtSize(size,{descender:false});
       const radians=box.rotate.angle*Math.PI/180;
       page.drawText(item.text,{x:box.x-descent*Math.sin(radians),y:box.y+descent*Math.cos(radians),font,size,color,rotate:box.rotate});
-    }else if(item.kind==='image'){
+    }else if(item.kind==='image'||item.kind==='signature'){
       if(!item.bytes.length||item.bytes.length>2*1024*1024)throw new Error('Each image must be 2 MB or smaller.');
-      const image=item.format==='png'?await pdf.embedPng(item.bytes):await pdf.embedJpg(item.bytes);active();
+      const image=item.kind==='signature'||item.format==='png'?await pdf.embedPng(item.bytes):await pdf.embedJpg(item.bytes);active();
       if(image.width*image.height>4_000_000)throw new Error('Each image must be 4 megapixels or smaller.');
       // Contain without stretching; anchor at the lower-left of the chosen box.
       const scale=Math.min(box.width/image.width,box.height/image.height);
